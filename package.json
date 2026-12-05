@@ -1,0 +1,22 @@
+{
+  "name": "foundry-mods",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Foundry VTT v14 multi-module development workspace",
+  "type": "module",
+  "workspaces": [
+    "modules/*"
+  ],
+  "scripts": {
+    "new-module": "node ./scripts/new-module.mjs",
+    "link-to-foundry": "node ./scripts/link-to-foundry.mjs",
+    "pack": "node ./scripts/pack-module.mjs",
+    "build": "npm run build --workspaces --if-present",
+    "dev": "npm run dev --workspaces --if-present"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "author": "Wolf",
+  "license": "MIT"
+}

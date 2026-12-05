@@ -1,0 +1,47 @@
+---
+description: Conventions for Foundry VTT v14 modules in this monorepo
+globs:
+  - modules/**/*
+  - templates/module/**/*
+  - scripts/**/*
+alwaysApply: false
+---
+
+# Foundry V14 Module Workspace
+
+This repo is an **npm workspaces** monorepo for Foundry Virtual Tabletop **v14** modules.
+
+## Layout
+
+- Real modules live in `modules/<id>/` (folder name === `module.json` `id`)
+- Scaffold only via `npm run new-module -- <id> "Title"` from `templates/module`
+- Foundry loads `modules/<id>/dist` (junction via `npm run link-to-foundry -- <id>`), never `src/`
+
+## Manifest (`static/module.json`)
+
+- Require `"type": "module"`
+- Set `"compatibility": { "minimum": "14", "verified": "14" }`
+- Prefer `esmodules` only — do not add classic `scripts` unless necessary
+- Keep `esmodules` / `styles` / `languages` paths stable and relative to the module root (`dist`)
+- Namespace custom `flags` under the module id when possible
+- Author default is Wolf; change per module if needed
+
+## Build
+
+- TypeScript + Vite library mode → single ESM file named `<id>.mjs` (no content hashes)
+- Copy `static/` into `dist/` on build; `emptyOutDir` must not leave Foundry without `module.json`
+- `npm run build --workspace=<id>` / `npm run dev --workspace=<id>`
+
+## Runtime code
+
+- Entry: `src/module.ts` with `Hooks.once("init")` / `Hooks.once("ready")`
+- Settings keys: `<id>.<key>` (namespace = module id)
+- Avoid relative imports into other modules or systems; use public APIs / documented globals
+- Prefer thin wrappers around Foundry APIs when sharing patterns across modules later
+- Extend `src/foundry-globals.d.ts` as needed, or swap in a pinned community types package for v14
+
+## Do not
+
+- Hash Vite asset/JS filenames referenced from `module.json`
+- Put source or `node_modules` into the Foundry Data folder
+- Hand-copy templates without replacing `{{MODULE_ID}}` / `{{MODULE_TITLE}}`

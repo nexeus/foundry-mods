@@ -1,0 +1,13 @@
+export const MODULE_ID = "wolfs-keys";
+export const SOCKET_EVENT = `module.${MODULE_ID}`;
+
+/** Max grid spaces away a controlled token may be to use a key or pick a lock. */
+export const INTERACT_DISTANCE_SPACES = 2;
+
+export const KEY_ITEM_IMG = "icons/sundries/misc/key-gold.webp";
+
+export const FLAG_KEY_ID = "keyId";
+export const FLAG_LOCKPICK_DC = "lockpickDC";
+export const FLAG_DOOR_LABEL = "doorLabel";
+export const FLAG_SCENE_ID = "sceneId";
+export const FLAG_WALL_ID = "wallId";

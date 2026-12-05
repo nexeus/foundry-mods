@@ -1,0 +1,50 @@
+{
+  "id": "wolfs-keys",
+  "title": "Wolf's Keys",
+  "description": "Create keys from doors and let players unlock or pick locks (dnd5e) without the GM doing it by hand.",
+  "version": "0.1.0",
+  "type": "module",
+  "compatibility": {
+    "minimum": "13",
+    "verified": "13"
+  },
+  "authors": [
+    {
+      "name": "Wolf"
+    }
+  ],
+  "url": "https://github.com/nexeus/foundry-mods",
+  "manifest": "https://github.com/nexeus/foundry-mods/releases/latest/download/module.json",
+  "download": "https://github.com/nexeus/foundry-mods/releases/latest/download/wolfs-keys.zip",
+  "socket": true,
+  "relationships": {
+    "systems": [
+      {
+        "id": "dnd5e",
+        "type": "system",
+        "compatibility": {
+          "minimum": "5.0.0"
+        }
+      }
+    ]
+  },
+  "esmodules": [
+    "wolfs-keys.mjs"
+  ],
+  "styles": [
+    "styles/wolfs-keys.css"
+  ],
+  "languages": [
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "lang/en.json"
+    }
+  ],
+  "flags": {
+    "hotReload": {
+      "extensions": ["css", "html", "hbs", "json"],
+      "paths": ["styles", "lang", "templates"]
+    }
+  }
+}

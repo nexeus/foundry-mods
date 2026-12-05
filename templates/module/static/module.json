@@ -1,0 +1,35 @@
+{
+  "id": "{{MODULE_ID}}",
+  "title": "{{MODULE_TITLE}}",
+  "description": "{{MODULE_TITLE}} - a Foundry VTT v14 module.",
+  "version": "0.1.0",
+  "type": "module",
+  "compatibility": {
+    "minimum": "14",
+    "verified": "14"
+  },
+  "authors": [
+    {
+      "name": "Wolf"
+    }
+  ],
+  "esmodules": [
+    "{{MODULE_ID}}.mjs"
+  ],
+  "styles": [
+    "styles/{{MODULE_ID}}.css"
+  ],
+  "languages": [
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "lang/en.json"
+    }
+  ],
+  "flags": {
+    "hotReload": {
+      "extensions": ["css", "html", "hbs", "json"],
+      "paths": ["styles", "lang", "templates"]
+    }
+  }
+}

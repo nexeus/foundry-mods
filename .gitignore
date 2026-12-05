@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Build output (Foundry loads dist/ via junction)
+modules/*/dist/
+
+# Packed release artifacts (uploaded via gh release)
+release/
+
+# Logs & caches
+*.log
+npm-debug.log*
+.vite/
+.turbo/
+.cache/
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Env
+.env
+.env.*
+!.env.example

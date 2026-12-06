@@ -57,7 +57,6 @@ export async function attemptLockpick(
     return;
   }
 
-  // Always re-read from the live wall so Arcane Lock +10 is applied
   const lockpickDC = effectiveLockpickDC(liveWall);
   if (!lockpickDC || lockpickDC <= 0) {
     ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Lockpick.NoDC"));
@@ -85,7 +84,6 @@ export async function attemptLockpick(
 
   ui.notifications.info(game.i18n.localize("WOLFSKEYS.Lockpick.Rolling"));
 
-  // Re-resolve immediately before the roll in case flags changed.
   const dc = effectiveLockpickDC(resolveLiveWall(wall));
 
   const rolls = await actor.rollToolCheck(
@@ -97,7 +95,6 @@ export async function attemptLockpick(
   const total = extractRollTotal(rolls);
   if (total === null) return;
 
-  // Authoritative DC again after the roll (Arcane Lock must always apply).
   const requiredDC = effectiveLockpickDC(resolveLiveWall(wall));
   const success = total >= requiredDC;
 

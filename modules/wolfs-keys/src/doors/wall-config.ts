@@ -18,39 +18,18 @@ function isWallConfig(app: {
   );
 }
 
-function readBaseDcFromInput(root: Element): number {
-  const dcRaw = root.querySelector<HTMLInputElement>("[data-wolfs-keys-dc]")?.value ?? "";
-  const dcNum = Number(dcRaw);
-  if (dcRaw !== "" && Number.isFinite(dcNum) && dcNum > 0) return Math.floor(dcNum);
-  return defaultLockpickDC();
-}
-
-/** Update the read-only "Effective DC" label from the current form state. */
-function syncEffectiveDcLabel(root: Element): void {
-  const label = root.querySelector<HTMLElement>("[data-wolfs-keys-effective]");
-  if (!label) return;
-  const arcane = !!root.querySelector<HTMLInputElement>("[data-wolfs-keys-arcane]")?.checked;
-  const base = readBaseDcFromInput(root);
-  const effective = arcane ? base + ARCANE_LOCK_DC_BONUS : base;
-  label.textContent = game.i18n.format("WOLFSKEYS.WallConfig.EffectiveDC", {
-    dc: effective,
-    bonus: ARCANE_LOCK_DC_BONUS,
-  });
-  label.hidden = !arcane;
-}
-
 function buildSectionHtml(wall: WallDocumentLike): string {
   const live = resolveLiveWall(wall);
   const flags = getDoorFlags(live);
   const defaultDc = defaultLockpickDC();
-  // Field is always the BASE DC — never the Arcane-boosted value.
   const dcValue = flags.lockpickDC > 0 ? String(flags.lockpickDC) : "";
   const keyId = flags.keyId || "—";
   const arcaneChecked = flags.arcaneLock ? "checked" : "";
   const knownChecked = flags.arcaneLockPlayerKnown ? "checked" : "";
   const password = flags.arcaneLockPassword.replace(/"/g, "&quot;");
-  const base = flags.lockpickDC > 0 ? flags.lockpickDC : defaultDc;
-  const effective = flags.arcaneLock ? base + ARCANE_LOCK_DC_BONUS : base;
+  const arcaneTip = game.i18n.format("WOLFSKEYS.WallConfig.ArcaneLockTooltip", {
+    bonus: ARCANE_LOCK_DC_BONUS,
+  });
 
   return `
     <fieldset class="wolfs-keys-wall-config" data-wolfs-keys>
@@ -62,14 +41,7 @@ function buildSectionHtml(wall: WallDocumentLike): string {
         </div>
         <p class="hint">${game.i18n.format("WOLFSKEYS.WallConfig.LockpickDCHint", {
           default: defaultDc,
-          bonus: ARCANE_LOCK_DC_BONUS,
         })}</p>
-        <p class="wolfs-keys-effective" data-wolfs-keys-effective ${flags.arcaneLock ? "" : "hidden"}>
-          ${game.i18n.format("WOLFSKEYS.WallConfig.EffectiveDC", {
-            dc: effective,
-            bonus: ARCANE_LOCK_DC_BONUS,
-          })}
-        </p>
       </div>
       <div class="form-group">
         <label>${game.i18n.localize("WOLFSKEYS.WallConfig.KeyId")}</label>
@@ -78,13 +50,11 @@ function buildSectionHtml(wall: WallDocumentLike): string {
         </div>
       </div>
       <div class="form-group">
-        <label>${game.i18n.localize("WOLFSKEYS.WallConfig.ArcaneLock")}</label>
+        <label title="${arcaneTip}">${game.i18n.localize("WOLFSKEYS.WallConfig.ArcaneLock")}</label>
         <div class="form-fields">
-          <input type="checkbox" data-wolfs-keys-arcane ${arcaneChecked} />
+          <input type="checkbox" data-wolfs-keys-arcane title="${arcaneTip}" ${arcaneChecked} />
         </div>
-        <p class="hint">${game.i18n.format("WOLFSKEYS.WallConfig.ArcaneLockHint", {
-          bonus: ARCANE_LOCK_DC_BONUS,
-        })}</p>
+        <p class="hint">${arcaneTip}</p>
       </div>
       <div class="form-group wolfs-keys-arcane-fields">
         <label>${game.i18n.localize("WOLFSKEYS.WallConfig.ArcanePassword")}</label>
@@ -125,7 +95,6 @@ function readFormState(root: Element): {
   const dcRaw = root.querySelector<HTMLInputElement>("[data-wolfs-keys-dc]")?.value ?? "";
   const dcNum = Number(dcRaw);
   return {
-    // Field is base DC — store exactly what the GM typed.
     lockpickDC: dcRaw !== "" && Number.isFinite(dcNum) && dcNum > 0 ? Math.floor(dcNum) : null,
     arcaneLock: !!root.querySelector<HTMLInputElement>("[data-wolfs-keys-arcane]")?.checked,
     arcaneLockPassword:
@@ -138,7 +107,6 @@ function readFormState(root: Element): {
 async function persistFromForm(wall: WallDocumentLike, root: Element): Promise<void> {
   const live = resolveLiveWall(wall);
   await saveDoorModuleFlags(live, readFormState(root));
-  syncEffectiveDcLabel(root);
   await syncArcaneGlowLight(resolveLiveWall(wall));
 }
 
@@ -166,7 +134,6 @@ function injectWallConfig(app: FoundryConfigApp, element: HTMLElement): void {
   else form.append(node);
 
   syncArcaneFieldVisibility(node);
-  syncEffectiveDcLabel(node);
 
   const persist = () => {
     void persistFromForm(wall, node);
@@ -174,13 +141,9 @@ function injectWallConfig(app: FoundryConfigApp, element: HTMLElement): void {
 
   node.querySelector("[data-wolfs-keys-arcane]")?.addEventListener("change", () => {
     syncArcaneFieldVisibility(node);
-    syncEffectiveDcLabel(node);
     persist();
   });
   node.querySelector("[data-wolfs-keys-known]")?.addEventListener("change", persist);
-  node.querySelector("[data-wolfs-keys-dc]")?.addEventListener("input", () => {
-    syncEffectiveDcLabel(node);
-  });
   node.querySelector("[data-wolfs-keys-dc]")?.addEventListener("change", persist);
   node.querySelector("[data-wolfs-keys-password]")?.addEventListener("change", persist);
 

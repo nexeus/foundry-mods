@@ -1,5 +1,4 @@
 import {
-  ARCANE_LOCK_DC_BONUS,
   FLAG_ARCANE_DC_BAKED,
   FLAG_ARCANE_GLOW_LIGHT_ID,
   FLAG_ARCANE_LOCK,
@@ -24,8 +23,6 @@ export interface DoorKeyFlags {
   arcaneLockPlayerKnown: boolean;
   arcaneLockSuppressedUntil: number;
   arcaneGlowLightId: string;
-  /** @deprecated Legacy bake marker — ignored for pick math. */
-  arcaneDcBaked: boolean;
 }
 
 export interface KeyItemFlags {
@@ -59,7 +56,6 @@ export function getDoorFlags(wall: WallDocumentLike): DoorKeyFlags {
     arcaneLockSuppressedUntil:
       typeof suppressed === "number" ? suppressed : Number(suppressed) || 0,
     arcaneGlowLightId: typeof lightId === "string" ? lightId : "",
-    arcaneDcBaked: flagBool(wall.getFlag(MODULE_ID, FLAG_ARCANE_DC_BAKED)),
   };
 }
 
@@ -70,23 +66,10 @@ export function isArcaneLockActive(wall: WallDocumentLike): boolean {
   return !(flags.arcaneLockSuppressedUntil > now);
 }
 
-/**
- * Stored base lockpick DC — the value the GM typed, without Arcane Lock +10.
- * Pick math always adds the bonus on top of this when Arcane Lock is active.
- */
-export function baseLockpickDC(wall: WallDocumentLike): number {
-  const flags = getDoorFlags(wall);
-  return flags.lockpickDC > 0 ? flags.lockpickDC : defaultLockpickDC();
-}
-
-/**
- * DC used for lockpick rolls and GM validation.
- * Always base + 10 while Arcane Lock is active (Knock suppression uses base).
- */
+/** Lockpick DC exactly as stored on the wall (GM-managed). */
 export function effectiveLockpickDC(wall: WallDocumentLike): number {
-  const base = baseLockpickDC(wall);
-  if (!isArcaneLockActive(wall)) return base;
-  return base + ARCANE_LOCK_DC_BONUS;
+  const { lockpickDC } = getDoorFlags(wall);
+  return lockpickDC > 0 ? lockpickDC : defaultLockpickDC();
 }
 
 /** Resolve the live wall document from the current scene when possible. */
@@ -117,11 +100,7 @@ export async function ensureDoorKeyId(wall: WallDocumentLike): Promise<string> {
   return keyId;
 }
 
-/**
- * Persist module flags in one update using dotted paths.
- * lockpickDC is always stored as the BASE (without Arcane +10).
- * Clears legacy arcaneDcBaked so pick math stays consistent.
- */
+/** Persist module flags in one update using dotted paths. */
 export async function saveDoorModuleFlags(
   wall: WallDocumentLike,
   data: {
@@ -162,7 +141,7 @@ export async function saveDoorModuleFlags(
     );
   }
 
-  // Always clear legacy bake marker — pick math no longer uses it.
+  // Drop legacy auto-bake flag if present.
   update[`flags.${MODULE_ID}.-=${FLAG_ARCANE_DC_BAKED}`] = null;
 
   if (!Object.keys(update).length) return;

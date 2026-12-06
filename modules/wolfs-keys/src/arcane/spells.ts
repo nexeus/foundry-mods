@@ -1,13 +1,6 @@
-import {
-  DETECT_MAGIC_RANGE_FEET,
-  FLAG_ARCANE_PLAYER_KNOWN,
-  KNOCK_RANGE_FEET,
-  MODULE_ID,
-  SOCKET_EVENT,
-} from "../constants.ts";
-import { getDoorFlags, isArcaneLockActive, isLockedDoor } from "../doors/flags.ts";
+import { DETECT_MAGIC_RANGE_FEET, KNOCK_RANGE_FEET } from "../constants.ts";
+import { getDoorFlags, isLockedDoor } from "../doors/flags.ts";
 import { doorCenter, tokenDistanceToPoint } from "../doors/proximity.ts";
-import { refreshArcaneGlows } from "./glow.ts";
 import { applyKnockToWall, getPendingKnockWallUuid } from "./knock.ts";
 
 function normalizeSpellId(value: unknown): string {
@@ -78,22 +71,12 @@ async function handleDetectMagic(activity: {
     return;
   }
 
-  if (game.user.isGM) {
-    for (const wall of doors) {
-      await wall.setFlag(MODULE_ID, FLAG_ARCANE_PLAYER_KNOWN, true);
-    }
-    refreshArcaneGlows();
-  } else {
-    game.socket.emit(SOCKET_EVENT, {
-      action: "revealArcane",
-      wallUuids: doors.map((d) => d.uuid),
-      userId: game.user.id,
-    });
-  }
-
-  ui.notifications.info(
-    game.i18n.format("WOLFSKEYS.DetectMagic.Revealed", { count: doors.length }),
-  );
+  const msg = game.i18n.format("WOLFSKEYS.DetectMagic.Revealed", { count: doors.length });
+  ui.notifications.info(msg);
+  await ChatMessage.create({
+    content: `<p>${msg}</p>`,
+    speaker: ChatMessage.getSpeaker({ actor: activity.actor ?? undefined }),
+  });
 }
 
 async function handleKnock(activity: {
@@ -102,21 +85,12 @@ async function handleKnock(activity: {
   const actor = activity.actor;
   if (!actor) return;
 
-  const pending = getPendingKnockWallUuid();
-  if (pending) {
-    // Door dialog is already applying effects via castKnockOnDoor
-    return;
-  }
+  if (getPendingKnockWallUuid()) return;
 
   const center = casterCenter(activity);
   if (!center) return;
 
-  const doors = doorsInRange(
-    center,
-    KNOCK_RANGE_FEET,
-    (wall) => isLockedDoor(wall) && (isArcaneLockActive(wall) || true),
-  ).filter((wall) => isLockedDoor(wall));
-
+  const doors = doorsInRange(center, KNOCK_RANGE_FEET, (wall) => isLockedDoor(wall));
   if (!doors.length) {
     ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Knock.None"));
     return;
@@ -132,18 +106,24 @@ async function handleKnock(activity: {
 export function registerSpellHooks(): void {
   const handler = (...args: unknown[]) => {
     const activity = args[0] as {
-      item?: { name?: string; type?: string; identifier?: string; system?: { identifier?: string } };
+      item?: {
+        name?: string;
+        type?: string;
+        identifier?: string;
+        system?: { identifier?: string };
+        actor?: ActorDocumentLike | null;
+      };
       actor?: ActorDocumentLike | null;
       name?: string;
     };
     if (!activity) return;
 
-    // Activity may nest the spell item differently
-    const item =
-      activity.item ??
-      (foundry.utils.getProperty(activity, "item") as typeof activity.item);
-
-    const wrapped = { ...activity, item, actor: activity.actor ?? item?.actor ?? null };
+    const item = activity.item;
+    const wrapped = {
+      ...activity,
+      item,
+      actor: activity.actor ?? item?.actor ?? null,
+    };
     const id = activitySpellIdentity(wrapped);
 
     if (id.includes("detectmagic")) {

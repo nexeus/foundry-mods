@@ -2,7 +2,6 @@ import {
   ARCANE_LOCK_DC_BONUS,
   FLAG_ARCANE_LOCK,
   FLAG_ARCANE_PASSWORD,
-  FLAG_ARCANE_PLAYER_KNOWN,
   FLAG_ARCANE_SUPPRESSED_UNTIL,
   FLAG_DOOR_LABEL,
   FLAG_KEY_ID,
@@ -19,7 +18,6 @@ export interface DoorKeyFlags {
   doorLabel?: string;
   arcaneLock: boolean;
   arcaneLockPassword: string;
-  arcaneLockPlayerKnown: boolean;
   arcaneLockSuppressedUntil: number;
 }
 
@@ -49,7 +47,6 @@ export function getDoorFlags(wall: WallDocumentLike): DoorKeyFlags {
     doorLabel: typeof doorLabel === "string" ? doorLabel : undefined,
     arcaneLock: flagBool(wall.getFlag(MODULE_ID, FLAG_ARCANE_LOCK)),
     arcaneLockPassword: typeof password === "string" ? password : "",
-    arcaneLockPlayerKnown: flagBool(wall.getFlag(MODULE_ID, FLAG_ARCANE_PLAYER_KNOWN)),
     arcaneLockSuppressedUntil:
       typeof suppressed === "number" ? suppressed : Number(suppressed) || 0,
   };
@@ -70,17 +67,22 @@ export function baseLockpickDC(wall: WallDocumentLike): number {
 /** Mundane DC + Arcane Lock bonus when active. */
 export function effectiveLockpickDC(wall: WallDocumentLike): number {
   const base = baseLockpickDC(wall);
-  return base + (isArcaneLockActive(wall) ? ARCANE_LOCK_DC_BONUS : 0);
+  const bonus = isArcaneLockActive(wall) ? ARCANE_LOCK_DC_BONUS : 0;
+  return base + bonus;
 }
 
-export function canAttemptPassword(wall: WallDocumentLike): boolean {
-  const flags = getDoorFlags(wall);
-  return (
-    flags.arcaneLock &&
-    flags.arcaneLockPlayerKnown &&
-    flags.arcaneLockPassword.trim().length > 0 &&
-    isArcaneLockActive(wall)
-  );
+/** Resolve the live wall document from the current scene when possible. */
+export function resolveLiveWall(wall: WallDocumentLike): WallDocumentLike {
+  const id = wall.id;
+  const fromScene = game.canvas?.scene?.walls?.get(id);
+  if (fromScene) return fromScene;
+  const parentId = wall.parent?.id;
+  if (parentId) {
+    const scene = game.scenes.get(parentId);
+    const fromParent = scene?.walls.get(id);
+    if (fromParent) return fromParent;
+  }
+  return wall;
 }
 
 export function passwordsMatch(wall: WallDocumentLike, attempt: string): boolean {
@@ -101,38 +103,39 @@ export async function setDoorLockpickDC(
   wall: WallDocumentLike,
   dc: number | null,
 ): Promise<void> {
-  const value = dc && dc > 0 ? Math.floor(dc) : null;
-  await wall.setFlag(MODULE_ID, FLAG_LOCKPICK_DC, value);
+  if (dc && dc > 0) await wall.setFlag(MODULE_ID, FLAG_LOCKPICK_DC, Math.floor(dc));
+  else await wall.unsetFlag?.(MODULE_ID, FLAG_LOCKPICK_DC);
 }
 
+/**
+ * Persist module flags with setFlag/unsetFlag so keys merge correctly
+ * (wall.update on the whole flags.module object can wipe sibling keys).
+ */
 export async function saveDoorModuleFlags(
   wall: WallDocumentLike,
   data: {
     lockpickDC?: number | null;
     arcaneLock?: boolean;
     arcaneLockPassword?: string;
-    arcaneLockPlayerKnown?: boolean;
   },
 ): Promise<void> {
-  const flags: Record<string, unknown> = {};
+  const live = resolveLiveWall(wall);
 
   if ("lockpickDC" in data) {
     const dc = data.lockpickDC;
-    flags[FLAG_LOCKPICK_DC] = dc && dc > 0 ? Math.floor(dc) : null;
-  }
-  if ("arcaneLock" in data) flags[FLAG_ARCANE_LOCK] = Boolean(data.arcaneLock);
-  if ("arcaneLockPassword" in data) {
-    flags[FLAG_ARCANE_PASSWORD] = String(data.arcaneLockPassword ?? "");
-  }
-  if ("arcaneLockPlayerKnown" in data) {
-    flags[FLAG_ARCANE_PLAYER_KNOWN] = Boolean(data.arcaneLockPlayerKnown);
+    if (dc && dc > 0) await live.setFlag(MODULE_ID, FLAG_LOCKPICK_DC, Math.floor(dc));
+    else await live.unsetFlag?.(MODULE_ID, FLAG_LOCKPICK_DC);
   }
 
-  await wall.update({
-    flags: {
-      [MODULE_ID]: flags,
-    },
-  });
+  if ("arcaneLock" in data) {
+    await live.setFlag(MODULE_ID, FLAG_ARCANE_LOCK, Boolean(data.arcaneLock));
+  }
+
+  if ("arcaneLockPassword" in data) {
+    const password = String(data.arcaneLockPassword ?? "");
+    if (password) await live.setFlag(MODULE_ID, FLAG_ARCANE_PASSWORD, password);
+    else await live.unsetFlag?.(MODULE_ID, FLAG_ARCANE_PASSWORD);
+  }
 }
 
 export function getKeyItemFlags(item: ItemDocumentLike): KeyItemFlags | null {

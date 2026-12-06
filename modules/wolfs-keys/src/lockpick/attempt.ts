@@ -1,4 +1,8 @@
-import { effectiveLockpickDC, isLockedDoor } from "../doors/flags.ts";
+import {
+  effectiveLockpickDC,
+  isLockedDoor,
+  resolveLiveWall,
+} from "../doors/flags.ts";
 import { isTokenNearDoor } from "../doors/proximity.ts";
 import { lockpickResultMessage } from "../settings.ts";
 import { emitDoorRequest, setDoorStateAsGm } from "../socket.ts";
@@ -22,19 +26,39 @@ function actorIsProficientWithThievesTools(actor: ActorDocumentLike): boolean {
   return (tool.value ?? 0) >= 1;
 }
 
+function extractRollTotal(rolls: unknown): number | null {
+  if (!rolls) return null;
+
+  if (Array.isArray(rolls)) {
+    const total = rolls.reduce((sum: number, roll: { total?: number }) => {
+      return sum + (typeof roll?.total === "number" ? roll.total : 0);
+    }, 0);
+    return total;
+  }
+
+  if (typeof rolls === "object" && rolls !== null && "total" in rolls) {
+    const total = (rolls as { total?: number }).total;
+    return typeof total === "number" ? total : null;
+  }
+
+  return null;
+}
+
 export async function attemptLockpick(
   wall: WallDocumentLike,
   actor: ActorDocumentLike,
   tokenCenter: { x: number; y: number },
 ): Promise<void> {
-  if (!isLockedDoor(wall)) return;
+  const liveWall = resolveLiveWall(wall);
+  if (!isLockedDoor(liveWall)) return;
 
-  if (!isTokenNearDoor(tokenCenter, wall)) {
+  if (!isTokenNearDoor(tokenCenter, liveWall)) {
     ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Key.TooFar"));
     return;
   }
 
-  const lockpickDC = effectiveLockpickDC(wall);
+  // Always re-read from the live wall so Arcane Lock +10 is applied
+  const lockpickDC = effectiveLockpickDC(liveWall);
   if (!lockpickDC || lockpickDC <= 0) {
     ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Lockpick.NoDC"));
     return;
@@ -62,14 +86,14 @@ export async function attemptLockpick(
   ui.notifications.info(game.i18n.localize("WOLFSKEYS.Lockpick.Rolling"));
 
   const rolls = await actor.rollToolCheck(
-    { tool: THIEVES_TOOLS },
+    { tool: THIEVES_TOOLS, target: lockpickDC, dc: lockpickDC },
     {},
     { create: true },
   );
 
-  if (!rolls?.length) return;
+  const total = extractRollTotal(rolls);
+  if (total === null) return;
 
-  const total = rolls.reduce((sum, roll) => sum + (roll.total ?? 0), 0);
   const success = total >= lockpickDC;
 
   if (!success) {
@@ -81,7 +105,7 @@ export async function attemptLockpick(
   }
 
   if (game.user.isGM) {
-    await setDoorStateAsGm(wall, "unlock");
+    await setDoorStateAsGm(liveWall, "unlock");
     await ChatMessage.create({
       content: `<p>${lockpickResultMessage("success", actor.name, lockpickDC)}</p>`,
       speaker: ChatMessage.getSpeaker({ actor }),
@@ -92,9 +116,10 @@ export async function attemptLockpick(
   emitDoorRequest({
     action: "setDoor",
     mode: "unlock",
-    wallUuid: wall.uuid,
+    wallUuid: liveWall.uuid,
     actorUuid: actor.uuid,
     reason: "lockpick",
     rollTotal: total,
+    targetDC: lockpickDC,
   });
 }

@@ -3,7 +3,6 @@
  */
 
 import { MODULE_ID } from "./constants.ts";
-import { registerArcaneGlow } from "./arcane/glow.ts";
 import { registerSpellHooks } from "./arcane/spells.ts";
 import { registerDefaultDcOnLock } from "./doors/default-dc.ts";
 import { registerDoorControls } from "./doors/door-controls.ts";
@@ -30,7 +29,6 @@ Hooks.once("ready", () => {
   registerKeyItemContextMenu();
   registerDefaultDcOnLock();
   registerSpellHooks();
-  registerArcaneGlow();
 
   console.log(`${MODULE_ID} | Ready`);
 });

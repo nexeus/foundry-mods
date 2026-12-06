@@ -53,6 +53,7 @@ interface WallDocumentLike {
   parent: { id: string; name: string } | null;
   getFlag(scope: string, key: string): unknown;
   setFlag(scope: string, key: string, value: unknown): Promise<WallDocumentLike>;
+  unsetFlag?(scope: string, key: string): Promise<WallDocumentLike>;
   update(data: Record<string, unknown>): Promise<WallDocumentLike | undefined>;
 }
 

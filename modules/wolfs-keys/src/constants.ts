@@ -25,5 +25,4 @@ export const FLAG_SCENE_ID = "sceneId";
 export const FLAG_WALL_ID = "wallId";
 export const FLAG_ARCANE_LOCK = "arcaneLock";
 export const FLAG_ARCANE_PASSWORD = "arcaneLockPassword";
-export const FLAG_ARCANE_PLAYER_KNOWN = "arcaneLockPlayerKnown";
 export const FLAG_ARCANE_SUPPRESSED_UNTIL = "arcaneLockSuppressedUntil";

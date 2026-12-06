@@ -5,7 +5,6 @@ import {
   SOCKET_EVENT,
 } from "../constants.ts";
 import { isArcaneLockActive, isLockedDoor } from "../doors/flags.ts";
-import { refreshArcaneGlows } from "./glow.ts";
 
 /** Set while casting Knock from the door dialog so spell hooks target the right wall. */
 let pendingKnockWallUuid: string | null = null;
@@ -49,7 +48,6 @@ export async function applyKnockToWall(
       await wall.setFlag(MODULE_ID, FLAG_ARCANE_SUPPRESSED_UNTIL, until);
     }
     await wall.update({ ds: CONST.WALL_DOOR_STATES.CLOSED });
-    refreshArcaneGlows();
   };
 
   if (game.user.isGM) {
@@ -87,13 +85,9 @@ export async function castKnockOnDoor(
 
   pendingKnockWallUuid = wall.uuid;
   try {
-    const usable = spell as ItemDocumentLike & {
-      use?: (...args: unknown[]) => Promise<unknown>;
-    };
-    if (typeof usable.use === "function") {
-      await usable.use({}, { configure: false }, { create: true });
+    if (typeof spell.use === "function") {
+      await spell.use({}, { configure: false }, { create: true });
     }
-    // Ensure our door effect applies even if the activity hook missed
     await applyKnockToWall(wall, actor);
   } finally {
     pendingKnockWallUuid = null;

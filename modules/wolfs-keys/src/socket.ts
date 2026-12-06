@@ -1,7 +1,6 @@
 import {
-  FLAG_ARCANE_PLAYER_KNOWN,
-  FLAG_ARCANE_SUPPRESSED_UNTIL,
   ARCANE_LOCK_SUPPRESS_SECONDS,
+  FLAG_ARCANE_SUPPRESSED_UNTIL,
   MODULE_ID,
   SOCKET_EVENT,
 } from "./constants.ts";
@@ -11,9 +10,9 @@ import {
   isClosedUnlockedDoor,
   isLockedDoor,
   passwordsMatch,
+  resolveLiveWall,
 } from "./doors/flags.ts";
 import { lockpickResultMessage } from "./settings.ts";
-import { refreshArcaneGlows } from "./arcane/glow.ts";
 
 export type SocketRequest =
   | {
@@ -24,12 +23,8 @@ export type SocketRequest =
       reason: "key" | "lockpick" | "password";
       keyItemUuid?: string;
       rollTotal?: number;
+      targetDC?: number;
       passwordAttempt?: string;
-      userId: string;
-    }
-  | {
-      action: "revealArcane";
-      wallUuids: string[];
       userId: string;
     }
   | {
@@ -93,8 +88,9 @@ async function handleSetDoor(data: Extract<SocketRequest, { action: "setDoor" }>
   const gm = activeGmUser();
   if (!gm || gm.id !== game.user.id) return;
 
-  const wall = await resolveWall(data.wallUuid);
-  if (!wall) return;
+  const resolved = await resolveWall(data.wallUuid);
+  if (!resolved) return;
+  const wall = resolveLiveWall(resolved);
 
   const actor = await resolveActor(data.actorUuid);
   if (!actor) return;
@@ -116,7 +112,14 @@ async function handleSetDoor(data: Extract<SocketRequest, { action: "setDoor" }>
   if (data.reason === "lockpick") {
     if (data.mode !== "unlock") return;
     const dc = effectiveLockpickDC(wall);
-    if (!dc || data.rollTotal === undefined || data.rollTotal < dc) return;
+    if (!dc || data.rollTotal === undefined || data.rollTotal < dc) {
+      game.socket.emit(SOCKET_EVENT, {
+        action: "error",
+        message: lockpickResultMessage("failure", actor.name, dc),
+        targetUserId: data.userId,
+      } satisfies SocketRequest);
+      return;
+    }
   }
 
   if (data.reason === "password") {
@@ -154,17 +157,6 @@ async function handleSetDoor(data: Extract<SocketRequest, { action: "setDoor" }>
   });
 }
 
-async function handleRevealArcane(data: Extract<SocketRequest, { action: "revealArcane" }>) {
-  const gm = activeGmUser();
-  if (!gm || gm.id !== game.user.id) return;
-  for (const uuid of data.wallUuids) {
-    const wall = await resolveWall(uuid);
-    if (!wall) continue;
-    await wall.setFlag(MODULE_ID, FLAG_ARCANE_PLAYER_KNOWN, true);
-  }
-  refreshArcaneGlows();
-}
-
 async function handleSuppressArcane(
   data: Extract<SocketRequest, { action: "suppressArcane" }>,
 ) {
@@ -174,7 +166,6 @@ async function handleSuppressArcane(
   if (!wall) return;
   const until = (game.time?.worldTime ?? 0) + ARCANE_LOCK_SUPPRESS_SECONDS;
   await wall.setFlag(MODULE_ID, FLAG_ARCANE_SUPPRESSED_UNTIL, until);
-  refreshArcaneGlows();
 }
 
 async function handleKnockDoor(data: Extract<SocketRequest, { action: "knockDoor" }>) {
@@ -186,7 +177,6 @@ async function handleKnockDoor(data: Extract<SocketRequest, { action: "knockDoor
   const until = (game.time?.worldTime ?? 0) + ARCANE_LOCK_SUPPRESS_SECONDS;
   await wall.setFlag(MODULE_ID, FLAG_ARCANE_SUPPRESSED_UNTIL, until);
   await wall.update({ ds: CONST.WALL_DOOR_STATES.CLOSED });
-  refreshArcaneGlows();
 }
 
 function handleError(data: Extract<SocketRequest, { action: "error" }>) {
@@ -199,7 +189,6 @@ export function registerSocket(): void {
     const data = raw as SocketRequest;
     if (!data || typeof data !== "object") return;
     if (data.action === "setDoor") void handleSetDoor(data);
-    if (data.action === "revealArcane") void handleRevealArcane(data);
     if (data.action === "suppressArcane") void handleSuppressArcane(data);
     if (data.action === "knockDoor") void handleKnockDoor(data);
     if (data.action === "error") handleError(data);
@@ -211,9 +200,10 @@ export async function setDoorStateAsGm(
   mode: "lock" | "unlock",
 ): Promise<void> {
   if (!game.user.isGM) return;
-  if (mode === "unlock" && !isLockedDoor(wall)) return;
-  if (mode === "lock" && !isClosedUnlockedDoor(wall)) return;
-  await wall.update({
+  const live = resolveLiveWall(wall);
+  if (mode === "unlock" && !isLockedDoor(live)) return;
+  if (mode === "lock" && !isClosedUnlockedDoor(live)) return;
+  await live.update({
     ds:
       mode === "lock"
         ? CONST.WALL_DOOR_STATES.LOCKED

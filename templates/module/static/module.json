@@ -13,6 +13,9 @@
       "name": "Wolf"
     }
   ],
+  "url": "https://github.com/nexeus/foundry-mods",
+  "manifest": "https://github.com/nexeus/foundry-mods/releases/download/{{MODULE_ID}}/module.json",
+  "download": "https://github.com/nexeus/foundry-mods/releases/download/{{MODULE_ID}}/{{MODULE_ID}}.zip",
   "esmodules": [
     "{{MODULE_ID}}.mjs"
   ],

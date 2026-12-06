@@ -78,15 +78,23 @@ Build at least once before linking so `dist/` exists.
 
 See `.cursor/rules/foundry-v14-modules.mdc` for agent/editor guidance.
 
-## Install on a remote Foundry server (no SSH)
+## Install / update (Foundry)
+
+Each module has its **own** stable update channel (do **not** use GitHub `/releases/latest/` — that is shared across the whole repo).
+
+| Module | Manifest URL (paste in Foundry Install Module / Update) |
+| --- | --- |
+| Wolf's Keys | `https://github.com/nexeus/foundry-mods/releases/download/wolfs-keys/module.json` |
+| Wolf's Player Lights | `https://github.com/nexeus/foundry-mods/releases/download/wolfs-player-lights/module.json` |
+
+Release workflow for a module `<id>`:
 
 1. Build and pack:
    ```bash
-   npm run build --workspace=wolfs-keys
-   npm run pack -- wolfs-keys
+   npm run build --workspace=<id>
+   npm run pack -- <id>
    ```
-2. Publish a GitHub Release that attaches:
-   - `release/wolfs-keys/module.json`
-   - `release/wolfs-keys/wolfs-keys-<version>.zip` (rename/upload as `wolfs-keys.zip` for the `latest` download URL)
-3. In Foundry: **Setup → Install Module** → paste the manifest URL:
-   `https://github.com/nexeus/foundry-mods/releases/latest/download/module.json`
+2. Publish a **versioned** GitHub Release (tag `<id>-<version>`) with:
+   - `release/<id>/module.json`
+   - `release/<id>/<id>.zip`
+3. Create or refresh the **channel** release (tag `<id>`, not marked Latest) with the same two files so the stable manifest URL above always points at the newest build.

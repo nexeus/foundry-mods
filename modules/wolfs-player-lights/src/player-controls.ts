@@ -2,6 +2,8 @@ import { applyPickup, applyToggleLit } from "./actions.ts";
 import { getLightFlags, isPlayerInteractive, resolveLiveLight } from "./flags.ts";
 import {
   findNearbyControlledToken,
+  lightCenter,
+  tokenDistanceToPoint,
   tokenUuid,
   type ProximityToken,
 } from "./proximity.ts";
@@ -89,60 +91,123 @@ async function openLightDialog(
   }
 }
 
+function interactiveLights(): AmbientLightDocumentLike[] {
+  const scene = game.canvas?.scene;
+  if (!scene?.lights) return [];
+  return (scene.lights.contents as AmbientLightDocumentLike[]).filter((light) =>
+    isPlayerInteractive(light),
+  );
+}
+
+/** Hit radius in pixels for "right-click the light" as a player (not on lighting layer). */
+function clickHitRadius(light: AmbientLightDocumentLike): number {
+  const gridSize = game.canvas?.grid?.size || 100;
+  const dim = Number(foundry.utils.getProperty(light, "config.dim") ?? 0) || 0;
+  const bright = Number(foundry.utils.getProperty(light, "config.bright") ?? 0) || 0;
+  const gridDistance = game.canvas?.grid?.distance || 5;
+  const radiusFeet = Math.max(dim, bright, 5);
+  const radiusPx = (radiusFeet / gridDistance) * gridSize;
+  return Math.max(gridSize * 0.75, Math.min(radiusPx, gridSize * 3));
+}
+
+function findLightNearPoint(point: { x: number; y: number }): AmbientLightDocumentLike | null {
+  const candidates = interactiveLights()
+    .map((light) => {
+      const center = lightCenter(light);
+      const dist = tokenDistanceToPoint(point, center);
+      return { light, dist, hit: clickHitRadius(light) };
+    })
+    .filter((c) => c.dist <= c.hit)
+    .sort((a, b) => a.dist - b.dist);
+  return candidates[0]?.light ?? null;
+}
+
 function tryOpenForLight(light: AmbientLightDocumentLike): boolean {
-  if (game.user.isGM) return false;
   if (!isPlayerInteractive(light)) return false;
 
   const token = findNearbyControlledToken(light);
   if (!token?.actor) {
     ui.notifications.warn(game.i18n.localize("WOLFPLIGHTS.Error.NoToken"));
-    return true; // consume click so they don't get default behavior
+    return true;
   }
 
   void openLightDialog(light, token);
   return true;
 }
 
-export function registerPlayerControls(): void {
-  Hooks.once("canvasReady", () => {
-    const AmbientLight =
-      foundry.canvas?.placeables?.AmbientLight ??
-      (CONFIG as { AmbientLight?: { objectClass?: { prototype: AmbientLightPlaceable } } })
-        .AmbientLight?.objectClass;
+/**
+ * Players are not on the Lighting layer, so they cannot right-click AmbientLight
+ * placeables. Intercept canvas right-clicks near an interactive light instead.
+ */
+function onPlayerCanvasRightDown(event: {
+  data?: { global?: { x: number; y: number } };
+  global?: { x: number; y: number };
+  getLocalPosition?: (target: unknown) => { x: number; y: number };
+  stopPropagation?: () => void;
+  preventDefault?: () => void;
+}): void {
+  if (game.user.isGM) return;
 
-    if (!AmbientLight?.prototype) {
-      console.warn("wolfs-player-lights | AmbientLight placeable not found");
-      return;
+  const stage = (game.canvas as { stage?: unknown } | undefined)?.stage;
+  let point: { x: number; y: number } | null = null;
+  if (typeof event.getLocalPosition === "function" && stage) {
+    point = event.getLocalPosition(stage);
+  } else {
+    point = event.data?.global ?? event.global ?? null;
+  }
+  if (!point) return;
+
+  const light = findLightNearPoint(point);
+  if (!light) return;
+
+  if (tryOpenForLight(light)) {
+    event.stopPropagation?.();
+    event.preventDefault?.();
+  }
+}
+
+function resolveAmbientLightClass(): { prototype: AmbientLightPlaceable } | null {
+  return (
+    foundry.canvas?.placeables?.AmbientLight ??
+    (CONFIG as { AmbientLight?: { objectClass?: { prototype: AmbientLightPlaceable } } })
+      .AmbientLight?.objectClass ??
+    null
+  );
+}
+
+export function registerPlayerControls(): void {
+  Hooks.on("canvasReady", () => {
+    // --- Fix / restore GM AmbientLight right-click (no permanent bind to prototype) ---
+    const AmbientLight = resolveAmbientLightClass();
+    if (AmbientLight?.prototype) {
+      const proto = AmbientLight.prototype;
+      const originalRight = proto._onClickRight;
+
+      if (typeof originalRight === "function" && !(originalRight as { _wplPatched?: boolean })._wplPatched) {
+        const patched = function patchedRightClick(
+          this: { document?: AmbientLightDocumentLike },
+          event: unknown,
+        ) {
+          // GMs always get core behavior (toggle / context).
+          if (game.user.isGM) {
+            return originalRight.call(this, event);
+          }
+          // Rare: if a player somehow receives placeable events, open our dialog.
+          const light = this.document;
+          if (light && tryOpenForLight(light)) return;
+          return originalRight.call(this, event);
+        };
+        (patched as { _wplPatched?: boolean })._wplPatched = true;
+        proto._onClickRight = patched;
+      }
     }
 
-    const proto = AmbientLight.prototype as AmbientLightPlaceable;
-    const originalRight =
-      proto._onClickRight?.bind(proto) ??
-      proto._onRightDown?.bind(proto) ??
-      null;
-
-    const handler = function patchedRightClick(
-      this: { document?: AmbientLightDocumentLike },
-      event: unknown,
-    ) {
-      const light = this.document;
-      if (light && tryOpenForLight(light)) {
-        (event as { stopPropagation?: () => void; preventDefault?: () => void })
-          ?.stopPropagation?.();
-        (event as { preventDefault?: () => void })?.preventDefault?.();
-        return;
-      }
-      if (typeof originalRight === "function") {
-        return originalRight.call(this, event);
-      }
-    };
-
-    if (typeof proto._onClickRight === "function") {
-      proto._onClickRight = handler;
-    } else if (typeof proto._onRightDown === "function") {
-      proto._onRightDown = handler;
-    } else {
-      proto._onClickRight = handler;
+    // --- Player canvas right-click near lights ---
+    const stage = (game.canvas as { stage?: { on?: Function; off?: Function } } | undefined)
+      ?.stage;
+    if (stage?.on) {
+      stage.off?.("rightdown", onPlayerCanvasRightDown);
+      stage.on("rightdown", onPlayerCanvasRightDown);
     }
   });
 }

@@ -107,6 +107,10 @@ interface GameLike {
   }>;
   canvas: {
     ready: boolean;
+    stage?: {
+      on?(event: string, handler: (...args: unknown[]) => void): void;
+      off?(event: string, handler: (...args: unknown[]) => void): void;
+    };
     scene: {
       id: string;
       lights?: CollectionLike<AmbientLightDocumentLike>;

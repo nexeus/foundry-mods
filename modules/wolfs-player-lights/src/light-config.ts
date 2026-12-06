@@ -4,11 +4,10 @@ function isLightConfig(app: {
   document?: AmbientLightDocumentLike;
   constructor?: { name?: string };
 }): boolean {
+  const name = app?.constructor?.name;
   return (
     !!app?.document &&
-    (app.constructor?.name === "AmbientLightConfig" ||
-      app.constructor?.name === "LightConfig" ||
-      "config" in (app.document ?? {}))
+    (name === "AmbientLightConfig" || name === "LightConfig")
   );
 }
 
@@ -23,12 +22,19 @@ function buildSectionHtml(light: AmbientLightDocumentLike): string {
   const toggleChecked = flags.playerToggle ? "checked" : "";
   const portableChecked = flags.portable ? "checked" : "";
   const users = playerUsers();
-  const viewerOptions = users
-    .map((u) => {
-      const selected = flags.viewerUserIds.includes(u.id) ? "selected" : "";
-      return `<option value="${u.id}" ${selected}>${u.name}</option>`;
-    })
-    .join("");
+
+  const viewerChecks = users.length
+    ? users
+        .map((u) => {
+          const checked = flags.viewerUserIds.includes(u.id) ? "checked" : "";
+          const safeName = u.name.replace(/</g, "&lt;").replace(/"/g, "&quot;");
+          return `<label class="checkbox wolfs-player-lights-viewer">
+            <input type="checkbox" data-wpl-viewer value="${u.id}" ${checked} />
+            <span>${safeName}</span>
+          </label>`;
+        })
+        .join("")
+    : `<p class="hint">${game.i18n.localize("WOLFPLIGHTS.Config.NoPlayers")}</p>`;
 
   return `
     <fieldset class="wolfs-player-lights-config" data-wolfs-player-lights>
@@ -47,12 +53,10 @@ function buildSectionHtml(light: AmbientLightDocumentLike): string {
         </div>
         <p class="hint">${game.i18n.localize("WOLFPLIGHTS.Config.PortableHint")}</p>
       </div>
-      <div class="form-group">
+      <div class="form-group stacked">
         <label>${game.i18n.localize("WOLFPLIGHTS.Config.Viewers")}</label>
-        <div class="form-fields">
-          <select data-wpl-viewers multiple size="${Math.min(Math.max(users.length, 2), 6)}">
-            ${viewerOptions}
-          </select>
+        <div class="form-fields wolfs-player-lights-viewers" data-wpl-viewers>
+          ${viewerChecks}
         </div>
         <p class="hint">${game.i18n.localize("WOLFPLIGHTS.Config.ViewersHint")}</p>
       </div>
@@ -65,10 +69,9 @@ function readFormState(root: Element): {
   portable: boolean;
   viewerUserIds: string[];
 } {
-  const select = root.querySelector<HTMLSelectElement>("[data-wpl-viewers]");
-  const viewerUserIds = select
-    ? Array.from(select.selectedOptions).map((o) => o.value)
-    : [];
+  const viewerUserIds = Array.from(
+    root.querySelectorAll<HTMLInputElement>("[data-wpl-viewer]:checked"),
+  ).map((el) => el.value);
   return {
     playerToggle: !!root.querySelector<HTMLInputElement>("[data-wpl-toggle]")?.checked,
     portable: !!root.querySelector<HTMLInputElement>("[data-wpl-portable]")?.checked,
@@ -80,7 +83,8 @@ async function persistFromForm(
   light: AmbientLightDocumentLike,
   root: Element,
 ): Promise<void> {
-  await saveLightModuleFlags(resolveLiveLight(light), readFormState(root));
+  const live = resolveLiveLight(light);
+  await saveLightModuleFlags(live, readFormState(root));
 }
 
 function injectLightConfig(app: FoundryConfigApp, element: HTMLElement): void {
@@ -112,7 +116,9 @@ function injectLightConfig(app: FoundryConfigApp, element: HTMLElement): void {
 
   node.querySelector("[data-wpl-toggle]")?.addEventListener("change", persist);
   node.querySelector("[data-wpl-portable]")?.addEventListener("change", persist);
-  node.querySelector("[data-wpl-viewers]")?.addEventListener("change", persist);
+  node.querySelectorAll("[data-wpl-viewer]").forEach((el) => {
+    el.addEventListener("change", persist);
+  });
 
   form.addEventListener(
     "submit",

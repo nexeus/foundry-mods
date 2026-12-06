@@ -21,6 +21,9 @@ export const ARCANE_GLOW_DIM_FEET = 3;
 
 export const ARCANE_GLOW_COLOR = "#3b82f6";
 
+/** Speak password in chat within this many feet of the door to unlock. */
+export const PASSWORD_CHAT_RANGE_FEET = 5;
+
 export const KEY_ITEM_IMG = "icons/sundries/misc/key-gold.webp";
 
 export const FLAG_KEY_ID = "keyId";
@@ -33,3 +36,5 @@ export const FLAG_ARCANE_PASSWORD = "arcaneLockPassword";
 export const FLAG_ARCANE_PLAYER_KNOWN = "arcaneLockPlayerKnown";
 export const FLAG_ARCANE_SUPPRESSED_UNTIL = "arcaneLockSuppressedUntil";
 export const FLAG_ARCANE_GLOW_LIGHT_ID = "arcaneGlowLightId";
+/** True when lockpickDC already includes the Arcane Lock +10. */
+export const FLAG_ARCANE_DC_BAKED = "arcaneDcBaked";

@@ -11,6 +11,7 @@ import {
 } from "../keys/use-key.ts";
 import { attemptLockpick } from "../lockpick/attempt.ts";
 import { actorKnowsKnock, castKnockOnDoor } from "../arcane/knock.ts";
+import { canOfferPassword, promptPasswordUnlock } from "../arcane/password.ts";
 import { lockpickButtonLabel } from "../settings.ts";
 
 async function openLockedDoorDialog(wall: WallDocumentLike): Promise<void> {
@@ -25,8 +26,9 @@ async function openLockedDoorDialog(wall: WallDocumentLike): Promise<void> {
   const lockpickDC = effectiveLockpickDC(wall);
   const canPick = lockpickDC > 0;
   const canKnock = actorKnowsKnock(actor);
+  const canPassword = canOfferPassword(wall);
 
-  type Choice = "key" | "pick" | "knock" | "cancel";
+  type Choice = "key" | "pick" | "knock" | "password" | "cancel";
   const buttons: Array<{
     label: string;
     action: Choice;
@@ -39,6 +41,15 @@ async function openLockedDoorDialog(wall: WallDocumentLike): Promise<void> {
       label: lockpickButtonLabel(lockpickDC),
       icon: "fa-solid fa-unlock",
       action: "pick",
+      default: !hasKey && !canPassword,
+    });
+  }
+
+  if (canPassword) {
+    buttons.push({
+      label: game.i18n.localize("WOLFSKEYS.Door.EnterPassword"),
+      icon: "fa-solid fa-comment",
+      action: "password",
       default: !hasKey,
     });
   }
@@ -82,6 +93,11 @@ async function openLockedDoorDialog(wall: WallDocumentLike): Promise<void> {
 
   if (choice === "pick") {
     await attemptLockpick(wall, actor, token.center);
+    return;
+  }
+
+  if (choice === "password") {
+    await promptPasswordUnlock(wall, actor, token.center);
     return;
   }
 

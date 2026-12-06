@@ -1,5 +1,6 @@
 import {
   ARCANE_LOCK_DC_BONUS,
+  FLAG_ARCANE_DC_BAKED,
   FLAG_ARCANE_GLOW_LIGHT_ID,
   FLAG_ARCANE_LOCK,
   FLAG_ARCANE_PASSWORD,
@@ -23,6 +24,7 @@ export interface DoorKeyFlags {
   arcaneLockPlayerKnown: boolean;
   arcaneLockSuppressedUntil: number;
   arcaneGlowLightId: string;
+  arcaneDcBaked: boolean;
 }
 
 export interface KeyItemFlags {
@@ -56,6 +58,7 @@ export function getDoorFlags(wall: WallDocumentLike): DoorKeyFlags {
     arcaneLockSuppressedUntil:
       typeof suppressed === "number" ? suppressed : Number(suppressed) || 0,
     arcaneGlowLightId: typeof lightId === "string" ? lightId : "",
+    arcaneDcBaked: flagBool(wall.getFlag(MODULE_ID, FLAG_ARCANE_DC_BAKED)),
   };
 }
 
@@ -66,24 +69,26 @@ export function isArcaneLockActive(wall: WallDocumentLike): boolean {
   return !(flags.arcaneLockSuppressedUntil > now);
 }
 
-export function baseLockpickDC(wall: WallDocumentLike): number {
-  const { lockpickDC } = getDoorFlags(wall);
-  return lockpickDC > 0 ? lockpickDC : defaultLockpickDC();
-}
-
 /**
- * Stored lockpick DC (Arcane Lock +10 is baked into the field).
- * While Knock-suppressed, temporarily peel that +10 back off.
+ * Lockpick DC used for rolls.
+ * Arcane Lock +10 is normally baked into lockpickDC (arcaneDcBaked).
+ * If Arcane is on but bake never persisted, still add +10 so picks stay correct.
+ * Knock suppression peels the baked bonus temporarily.
  */
 export function effectiveLockpickDC(wall: WallDocumentLike): number {
   const flags = getDoorFlags(wall);
-  let dc = baseLockpickDC(wall);
-  if (flags.arcaneLock) {
-    const now = game.time?.worldTime ?? 0;
-    if (flags.arcaneLockSuppressedUntil > now) {
-      dc = Math.max(1, dc - ARCANE_LOCK_DC_BONUS);
-    }
+  let dc = flags.lockpickDC > 0 ? flags.lockpickDC : defaultLockpickDC();
+  if (!flags.arcaneLock) return dc;
+
+  const now = game.time?.worldTime ?? 0;
+  const suppressed = flags.arcaneLockSuppressedUntil > now;
+
+  if (suppressed) {
+    if (flags.arcaneDcBaked) dc = Math.max(1, dc - ARCANE_LOCK_DC_BONUS);
+    return dc;
   }
+
+  if (!flags.arcaneDcBaked) dc += ARCANE_LOCK_DC_BONUS;
   return dc;
 }
 
@@ -116,40 +121,56 @@ export async function ensureDoorKeyId(wall: WallDocumentLike): Promise<string> {
 }
 
 /**
- * Persist module flags with setFlag/unsetFlag so keys merge correctly.
- * The wall-config UI is responsible for ±10 on the DC input when Arcane Lock toggles;
- * this function stores the provided DC as-is.
+ * Persist module flags in one update using dotted paths so keys merge
+ * and Arcane Lock + DC bake cannot partially apply.
  */
 export async function saveDoorModuleFlags(
   wall: WallDocumentLike,
   data: {
     lockpickDC?: number | null;
     arcaneLock?: boolean;
-    arcaneLockPassword?: string;
+    arcaneLockPassword?: string | null;
     arcaneLockPlayerKnown?: boolean;
+    arcaneDcBaked?: boolean;
   },
 ): Promise<void> {
   const live = resolveLiveWall(wall);
+  const update: Record<string, unknown> = {};
 
   if ("arcaneLock" in data) {
-    await live.setFlag(MODULE_ID, FLAG_ARCANE_LOCK, Boolean(data.arcaneLock));
+    update[`flags.${MODULE_ID}.${FLAG_ARCANE_LOCK}`] = Boolean(data.arcaneLock);
   }
 
   if ("lockpickDC" in data) {
     const dc = data.lockpickDC;
-    if (dc && dc > 0) await live.setFlag(MODULE_ID, FLAG_LOCKPICK_DC, Math.floor(dc));
-    else await live.unsetFlag?.(MODULE_ID, FLAG_LOCKPICK_DC);
+    if (dc && dc > 0) {
+      update[`flags.${MODULE_ID}.${FLAG_LOCKPICK_DC}`] = Math.floor(dc);
+    } else {
+      update[`flags.${MODULE_ID}.-=${FLAG_LOCKPICK_DC}`] = null;
+    }
   }
 
   if ("arcaneLockPassword" in data) {
-    const password = String(data.arcaneLockPassword ?? "");
-    if (password) await live.setFlag(MODULE_ID, FLAG_ARCANE_PASSWORD, password);
-    else await live.unsetFlag?.(MODULE_ID, FLAG_ARCANE_PASSWORD);
+    const password = String(data.arcaneLockPassword ?? "").trim();
+    if (password) {
+      update[`flags.${MODULE_ID}.${FLAG_ARCANE_PASSWORD}`] = password;
+    } else {
+      update[`flags.${MODULE_ID}.-=${FLAG_ARCANE_PASSWORD}`] = null;
+    }
   }
 
   if ("arcaneLockPlayerKnown" in data) {
-    await live.setFlag(MODULE_ID, FLAG_ARCANE_PLAYER_KNOWN, Boolean(data.arcaneLockPlayerKnown));
+    update[`flags.${MODULE_ID}.${FLAG_ARCANE_PLAYER_KNOWN}`] = Boolean(
+      data.arcaneLockPlayerKnown,
+    );
   }
+
+  if ("arcaneDcBaked" in data) {
+    update[`flags.${MODULE_ID}.${FLAG_ARCANE_DC_BAKED}`] = Boolean(data.arcaneDcBaked);
+  }
+
+  if (!Object.keys(update).length) return;
+  await live.update(update);
 }
 
 export function getKeyItemFlags(item: ItemDocumentLike): KeyItemFlags | null {

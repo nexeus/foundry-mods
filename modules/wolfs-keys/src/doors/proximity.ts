@@ -5,7 +5,16 @@ export function getControlledTokens() {
 }
 
 export function doorCenter(wall: WallDocumentLike): { x: number; y: number } {
-  const coords = foundry.utils.getProperty(wall, "c") as number[] | undefined;
+  const fromObject = (
+    wall as WallDocumentLike & { object?: { center?: { x: number; y: number } } | null }
+  ).object?.center;
+  if (fromObject && Number.isFinite(fromObject.x) && Number.isFinite(fromObject.y)) {
+    return { x: fromObject.x, y: fromObject.y };
+  }
+
+  const coords =
+    (foundry.utils.getProperty(wall, "c") as number[] | undefined) ??
+    (foundry.utils.getProperty(wall, "document.c") as number[] | undefined);
   if (Array.isArray(coords) && coords.length >= 4) {
     return {
       x: (coords[0] + coords[2]) / 2,

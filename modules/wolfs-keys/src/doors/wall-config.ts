@@ -33,7 +33,7 @@ function buildSectionHtml(wall: WallDocumentLike): string {
       <div class="form-group">
         <label>${game.i18n.localize("WOLFSKEYS.WallConfig.LockpickDC")}</label>
         <div class="form-fields">
-          <input type="number" data-wolfs-keys-dc value="${dcValue}" min="0" step="1" placeholder="${defaultDc}" />
+          <input type="number" data-wolfs-keys-dc name="flags.wolfs-keys.lockpickDC" value="${dcValue}" min="0" step="1" placeholder="${defaultDc}" />
         </div>
         <p class="hint">${game.i18n.format("WOLFSKEYS.WallConfig.LockpickDCHint", {
           default: defaultDc,
@@ -49,7 +49,7 @@ function buildSectionHtml(wall: WallDocumentLike): string {
       <div class="form-group">
         <label>${game.i18n.localize("WOLFSKEYS.WallConfig.ArcaneLock")}</label>
         <div class="form-fields">
-          <input type="checkbox" data-wolfs-keys-arcane ${arcaneChecked} />
+          <input type="checkbox" data-wolfs-keys-arcane name="flags.wolfs-keys.arcaneLock" ${arcaneChecked} />
         </div>
         <p class="hint">${game.i18n.format("WOLFSKEYS.WallConfig.ArcaneLockHint", {
           bonus: ARCANE_LOCK_DC_BONUS,
@@ -58,17 +58,18 @@ function buildSectionHtml(wall: WallDocumentLike): string {
       <div class="form-group wolfs-keys-arcane-fields">
         <label>${game.i18n.localize("WOLFSKEYS.WallConfig.ArcanePassword")}</label>
         <div class="form-fields">
-          <input type="text" data-wolfs-keys-password value="${password}" autocomplete="off" />
+          <input type="text" data-wolfs-keys-password name="flags.wolfs-keys.arcaneLockPassword" value="${password}" autocomplete="off" />
         </div>
         <p class="hint">${game.i18n.localize("WOLFSKEYS.WallConfig.ArcanePasswordHint")}</p>
       </div>
       <div class="form-group wolfs-keys-arcane-fields">
         <label>${game.i18n.localize("WOLFSKEYS.WallConfig.ArcanePlayerKnown")}</label>
         <div class="form-fields">
-          <input type="checkbox" data-wolfs-keys-known ${knownChecked} />
+          <input type="checkbox" data-wolfs-keys-known name="flags.wolfs-keys.arcaneLockPlayerKnown" ${knownChecked} />
         </div>
         <p class="hint">${game.i18n.localize("WOLFSKEYS.WallConfig.ArcanePlayerKnownHint")}</p>
       </div>
+      <input type="hidden" data-wolfs-keys-baked name="flags.wolfs-keys.arcaneDcBaked" value="${flags.arcaneDcBaked ? "true" : "false"}" />
       <div class="wolfs-keys-actions">
         <button type="button" data-action="wolfs-keys-create-key">
           <i class="fas fa-key"></i> ${game.i18n.localize("WOLFSKEYS.WallConfig.CreateKey")}
@@ -85,9 +86,13 @@ function syncArcaneFieldVisibility(root: Element): void {
   });
 }
 
+function setBakedInput(root: Element, baked: boolean): void {
+  const input = root.querySelector<HTMLInputElement>("[data-wolfs-keys-baked]");
+  if (input) input.value = baked ? "true" : "false";
+}
+
 /**
- * When Arcane Lock is toggled in the UI, immediately bump the visible DC field by ±10
- * so the GM sees the real stored value change.
+ * When Arcane Lock is toggled, bump the visible DC field by ±10 and mark bake state.
  */
 function applyArcaneDcToInput(root: Element, enabling: boolean, wasEnabled: boolean): void {
   if (enabling === wasEnabled) return;
@@ -102,6 +107,7 @@ function applyArcaneDcToInput(root: Element, enabling: boolean, wasEnabled: bool
     ? baseline + ARCANE_LOCK_DC_BONUS
     : Math.max(1, baseline - ARCANE_LOCK_DC_BONUS);
   input.value = String(next);
+  setBakedInput(root, enabling);
 }
 
 function readFormState(root: Element): {
@@ -109,27 +115,38 @@ function readFormState(root: Element): {
   arcaneLock: boolean;
   arcaneLockPassword: string;
   arcaneLockPlayerKnown: boolean;
+  arcaneDcBaked: boolean;
 } {
   const dcRaw = root.querySelector<HTMLInputElement>("[data-wolfs-keys-dc]")?.value ?? "";
   const dcNum = Number(dcRaw);
+  const arcaneLock = !!root.querySelector<HTMLInputElement>("[data-wolfs-keys-arcane]")?.checked;
+  const bakedRaw = root.querySelector<HTMLInputElement>("[data-wolfs-keys-baked]")?.value;
   return {
     lockpickDC: dcRaw !== "" && Number.isFinite(dcNum) && dcNum > 0 ? Math.floor(dcNum) : null,
-    arcaneLock: !!root.querySelector<HTMLInputElement>("[data-wolfs-keys-arcane]")?.checked,
+    arcaneLock,
     arcaneLockPassword:
       root.querySelector<HTMLInputElement>("[data-wolfs-keys-password]")?.value ?? "",
     arcaneLockPlayerKnown: !!root.querySelector<HTMLInputElement>("[data-wolfs-keys-known]")
       ?.checked,
+    arcaneDcBaked: bakedRaw === "true" || (arcaneLock && bakedRaw !== "false"),
   };
 }
 
 async function persistFromForm(wall: WallDocumentLike, root: Element): Promise<void> {
   const live = resolveLiveWall(wall);
-  await saveDoorModuleFlags(live, readFormState(root));
+  const state = readFormState(root);
 
-  // Refresh DC input from saved flags (source of truth)
+  // Keep bake flag aligned with Arcane Lock + the DC currently shown.
+  if (state.arcaneLock) state.arcaneDcBaked = true;
+  else state.arcaneDcBaked = false;
+  setBakedInput(root, state.arcaneDcBaked);
+
+  await saveDoorModuleFlags(live, state);
+
   const flags = getDoorFlags(resolveLiveWall(wall));
   const dcInput = root.querySelector<HTMLInputElement>("[data-wolfs-keys-dc]");
   if (dcInput && flags.lockpickDC > 0) dcInput.value = String(flags.lockpickDC);
+  setBakedInput(root, flags.arcaneDcBaked);
 
   await syncArcaneGlowLight(resolveLiveWall(wall));
 }
@@ -176,6 +193,15 @@ function injectWallConfig(app: FoundryConfigApp, element: HTMLElement): void {
   node.querySelector("[data-wolfs-keys-known]")?.addEventListener("change", persist);
   node.querySelector("[data-wolfs-keys-dc]")?.addEventListener("change", persist);
   node.querySelector("[data-wolfs-keys-password]")?.addEventListener("change", persist);
+
+  // Ensure flags survive native WallConfig submit / close.
+  form.addEventListener(
+    "submit",
+    () => {
+      void persistFromForm(wall, node);
+    },
+    { capture: true },
+  );
 
   node.querySelector("[data-action='wolfs-keys-create-key']")?.addEventListener("click", (event) => {
     event.preventDefault();

@@ -50,7 +50,9 @@ interface WallDocumentLike {
   door: number;
   ds: number;
   isDoor: boolean;
+  c?: number[];
   parent: { id: string; name: string } | null;
+  object?: { center?: { x: number; y: number } } | null;
   getFlag(scope: string, key: string): unknown;
   setFlag(scope: string, key: string, value: unknown): Promise<WallDocumentLike>;
   unsetFlag?(scope: string, key: string): Promise<WallDocumentLike>;

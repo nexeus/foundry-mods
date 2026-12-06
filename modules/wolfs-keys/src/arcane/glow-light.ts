@@ -2,14 +2,16 @@ import {
   ARCANE_GLOW_COLOR,
   ARCANE_GLOW_DIM_FEET,
   FLAG_ARCANE_GLOW_LIGHT_ID,
+  FLAG_ARCANE_LOCK,
   FLAG_ARCANE_PLAYER_KNOWN,
   MODULE_ID,
 } from "../constants.ts";
-import { getDoorFlags, resolveLiveWall } from "../doors/flags.ts";
+import { flagBool, getDoorFlags, resolveLiveWall } from "../doors/flags.ts";
 import { doorCenter } from "../doors/proximity.ts";
 
 interface AmbientLightLike {
   id: string;
+  update?: (data: object) => Promise<unknown>;
   delete: (options?: object) => Promise<AmbientLightLike | undefined>;
 }
 
@@ -32,9 +34,11 @@ function sceneForWall(wall: WallDocumentLike): SceneLike | null {
   const parentId = wall.parent?.id;
   if (parentId) {
     const scene = game.scenes.get(parentId) as unknown as SceneLike | undefined;
-    if (scene) return scene;
+    if (scene?.createEmbeddedDocuments) return scene;
   }
-  return (game.canvas?.scene as unknown as SceneLike | null) ?? null;
+  const canvasScene = game.canvas?.scene as unknown as SceneLike | null;
+  if (canvasScene?.createEmbeddedDocuments) return canvasScene;
+  return null;
 }
 
 function buildLightData(wall: WallDocumentLike): Record<string, unknown> {
@@ -45,18 +49,17 @@ function buildLightData(wall: WallDocumentLike): Record<string, unknown> {
     rotation: 0,
     walls: false,
     vision: false,
+    hidden: false,
     config: {
       bright: 0,
       dim: ARCANE_GLOW_DIM_FEET,
       color: ARCANE_GLOW_COLOR,
-      alpha: 0.45,
-      luminosity: 0.4,
+      alpha: 0.55,
+      luminosity: 0.5,
       coloration: 1,
       attenuation: 0.5,
-      animation: { type: null, speed: 5, intensity: 5 },
       darkness: { min: 0, max: 1 },
     },
-    hidden: false,
     flags: {
       [MODULE_ID]: {
         doorGlow: true,
@@ -76,24 +79,45 @@ export async function ensureArcaneGlowLight(wall: WallDocumentLike): Promise<voi
   }
 
   const scene = sceneForWall(live);
-  if (!scene) return;
-
-  // Already have a light
-  if (flags.arcaneGlowLightId && scene.lights?.get(flags.arcaneGlowLightId)) {
+  if (!scene) {
+    console.warn(`${MODULE_ID} | No scene available to create Arcane Lock glow light`);
     return;
   }
 
-  // Clear stale id
+  const coords = foundry.utils.getProperty(live, "c");
+  if (!Array.isArray(coords) || coords.length < 4) {
+    console.warn(`${MODULE_ID} | Cannot place glow light; wall has no coordinates`, live.id);
+    return;
+  }
+
+  const existing = flags.arcaneGlowLightId
+    ? scene.lights?.get(flags.arcaneGlowLightId)
+    : undefined;
+
+  if (existing) {
+    const center = doorCenter(live);
+    try {
+      await existing.update?.({ x: center.x, y: center.y });
+    } catch {
+      // ignore position sync failures
+    }
+    return;
+  }
+
   if (flags.arcaneGlowLightId) {
     await live.unsetFlag?.(MODULE_ID, FLAG_ARCANE_GLOW_LIGHT_ID);
   }
 
-  const created = await scene.createEmbeddedDocuments("AmbientLight", [
-    buildLightData(live),
-  ]);
-  const light = created?.[0];
-  if (light?.id) {
-    await live.setFlag(MODULE_ID, FLAG_ARCANE_GLOW_LIGHT_ID, light.id);
+  try {
+    const created = await scene.createEmbeddedDocuments("AmbientLight", [
+      buildLightData(live),
+    ]);
+    const light = created?.[0];
+    if (light?.id) {
+      await live.setFlag(MODULE_ID, FLAG_ARCANE_GLOW_LIGHT_ID, light.id);
+    }
+  } catch (err) {
+    console.error(`${MODULE_ID} | Failed to create Arcane Lock glow light`, err);
   }
 }
 
@@ -130,8 +154,33 @@ export async function setArcaneLockPlayerKnown(
 ): Promise<void> {
   if (!game.user.isGM) return;
   const live = resolveLiveWall(wall);
-  await live.setFlag(MODULE_ID, FLAG_ARCANE_PLAYER_KNOWN, known);
+  await live.update({
+    [`flags.${MODULE_ID}.${FLAG_ARCANE_PLAYER_KNOWN}`]: known,
+  });
   await syncArcaneGlowLight(live);
+}
+
+function wallFlagUpdateTouchesGlow(changes: Record<string, unknown>): boolean {
+  const flagChanges = changes?.flags as Record<string, unknown> | undefined;
+  const moduleFlags = flagChanges?.[MODULE_ID] as Record<string, unknown> | undefined;
+
+  if (moduleFlags) {
+    const keys = Object.keys(moduleFlags);
+    // Ignore light-id bookkeeping so create/remove does not re-enter.
+    const meaningful = keys.some(
+      (k) =>
+        k === FLAG_ARCANE_LOCK ||
+        k === FLAG_ARCANE_PLAYER_KNOWN ||
+        k === `-=${FLAG_ARCANE_LOCK}` ||
+        k === `-=${FLAG_ARCANE_PLAYER_KNOWN}`,
+    );
+    if (meaningful) return true;
+  }
+
+  return (
+    `flags.${MODULE_ID}.${FLAG_ARCANE_LOCK}` in changes ||
+    `flags.${MODULE_ID}.${FLAG_ARCANE_PLAYER_KNOWN}` in changes
+  );
 }
 
 export function registerGlowLightHooks(): void {
@@ -142,5 +191,18 @@ export function registerGlowLightHooks(): void {
     if (typeof lightId !== "string" || !lightId) return;
     const scene = sceneForWall(wall);
     void scene?.deleteEmbeddedDocuments("AmbientLight", [lightId]).catch(() => undefined);
+  });
+
+  Hooks.on("updateWall", (...args: unknown[]) => {
+    if (!game.user.isGM) return;
+    const wall = args[0] as WallDocumentLike;
+    const changes = (args[1] ?? {}) as Record<string, unknown>;
+    if (!wall?.isDoor) return;
+    if (!wallFlagUpdateTouchesGlow(changes)) return;
+
+    const known = flagBool(wall.getFlag(MODULE_ID, FLAG_ARCANE_PLAYER_KNOWN));
+    const arcane = flagBool(wall.getFlag(MODULE_ID, FLAG_ARCANE_LOCK));
+    if (arcane && known) void ensureArcaneGlowLight(wall);
+    else void removeArcaneGlowLight(wall);
   });
 }

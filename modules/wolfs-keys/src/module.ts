@@ -4,6 +4,7 @@
 
 import { MODULE_ID } from "./constants.ts";
 import { registerGlowLightHooks } from "./arcane/glow-light.ts";
+import { registerPasswordChat } from "./arcane/password.ts";
 import { registerSpellHooks } from "./arcane/spells.ts";
 import { registerDefaultDcOnLock } from "./doors/default-dc.ts";
 import { registerDoorControls } from "./doors/door-controls.ts";
@@ -31,6 +32,7 @@ Hooks.once("ready", () => {
   registerDefaultDcOnLock();
   registerSpellHooks();
   registerGlowLightHooks();
+  registerPasswordChat();
 
   console.log(`${MODULE_ID} | Ready`);
 });

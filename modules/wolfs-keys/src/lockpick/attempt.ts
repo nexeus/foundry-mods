@@ -3,7 +3,7 @@ import {
   isLockedDoor,
   resolveLiveWall,
 } from "../doors/flags.ts";
-import { isTokenNearDoor } from "../doors/proximity.ts";
+import { isTokenNearDoor, type ProximityToken } from "../doors/proximity.ts";
 import { lockpickResultMessage } from "../settings.ts";
 import { emitDoorRequest, setDoorStateAsGm } from "../socket.ts";
 
@@ -47,12 +47,12 @@ function extractRollTotal(rolls: unknown): number | null {
 export async function attemptLockpick(
   wall: WallDocumentLike,
   actor: ActorDocumentLike,
-  tokenCenter: { x: number; y: number },
+  token: ProximityToken,
 ): Promise<void> {
   const liveWall = resolveLiveWall(wall);
   if (!isLockedDoor(liveWall)) return;
 
-  if (!isTokenNearDoor(tokenCenter, liveWall)) {
+  if (!isTokenNearDoor(token, liveWall)) {
     ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Key.TooFar"));
     return;
   }

@@ -87,17 +87,17 @@ async function openLockedDoorDialog(wall: WallDocumentLike): Promise<void> {
   if (!choice || choice === "cancel") return;
 
   if (choice === "key") {
-    await unlockDoorWithKey(wall, actor, token.center);
+    await unlockDoorWithKey(wall, actor, token);
     return;
   }
 
   if (choice === "pick") {
-    await attemptLockpick(wall, actor, token.center);
+    await attemptLockpick(wall, actor, token);
     return;
   }
 
   if (choice === "password") {
-    await promptPasswordUnlock(wall, actor, token.center);
+    await promptPasswordUnlock(wall, actor, token);
     return;
   }
 
@@ -146,12 +146,12 @@ export function registerDoorControls(): void {
       }
 
       if (isLockedDoor(wall)) {
-        void unlockDoorWithKey(wall, actor, token.center);
+        void unlockDoorWithKey(wall, actor, token);
         return;
       }
 
       if (isClosedUnlockedDoor(wall)) {
-        void lockDoorWithKey(wall, actor, token.center);
+        void lockDoorWithKey(wall, actor, token);
         return;
       }
 

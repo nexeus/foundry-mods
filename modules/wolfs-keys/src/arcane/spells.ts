@@ -1,6 +1,11 @@
 import { DETECT_MAGIC_RANGE_FEET, KNOCK_RANGE_FEET, SOCKET_EVENT } from "../constants.ts";
 import { getDoorFlags, isLockedDoor } from "../doors/flags.ts";
-import { doorCenter, tokenDistanceToPoint } from "../doors/proximity.ts";
+import { tokenSharesLevelWithWall } from "../doors/levels.ts";
+import {
+  doorCenter,
+  tokenDistanceToPoint,
+  type ProximityToken,
+} from "../doors/proximity.ts";
 import { setArcaneLockPlayerKnown } from "./glow-light.ts";
 import { applyKnockToWall, getPendingKnockWallUuid } from "./knock.ts";
 
@@ -27,19 +32,32 @@ function feetToPixels(feet: number): number {
   return (feet / gridDistance) * gridSize;
 }
 
-function casterCenter(activity: {
+function casterProximityToken(activity: {
   actor?: ActorDocumentLike | null;
-}): { x: number; y: number } | null {
+}): ProximityToken | null {
   const actor = activity.actor;
   if (!actor) return null;
   const tokens = actor.getActiveTokens?.(true) ?? [];
-  const token = tokens[0];
+  const token = tokens[0] as
+    | (TokenDocumentLike & {
+        level?: string | null;
+        elevation?: number;
+        document?: { level?: string | null; elevation?: number } | null;
+      })
+    | undefined;
   if (!token) return null;
-  return token.object?.center ?? token.center ?? null;
+  const center = token.object?.center ?? token.center;
+  if (!center) return null;
+  return {
+    center,
+    level: token.level ?? token.document?.level ?? null,
+    elevation: token.elevation ?? token.document?.elevation,
+    document: token.document ?? token,
+  };
 }
 
 function doorsInRange(
-  center: { x: number; y: number },
+  token: ProximityToken,
   rangeFeet: number,
   predicate: (wall: WallDocumentLike) => boolean,
 ): WallDocumentLike[] {
@@ -48,21 +66,22 @@ function doorsInRange(
   const maxDist = feetToPixels(rangeFeet);
   return scene.walls.contents.filter((wall) => {
     if (!predicate(wall)) return false;
-    return tokenDistanceToPoint(center, doorCenter(wall)) <= maxDist;
+    if (!tokenSharesLevelWithWall(token, wall)) return false;
+    return tokenDistanceToPoint(token.center, doorCenter(wall)) <= maxDist;
   });
 }
 
 async function handleDetectMagic(activity: {
   actor?: ActorDocumentLike | null;
 }): Promise<void> {
-  const center = casterCenter(activity);
-  if (!center) {
+  const token = casterProximityToken(activity);
+  if (!token) {
     ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Door.NoToken"));
     return;
   }
 
   const doors = doorsInRange(
-    center,
+    token,
     DETECT_MAGIC_RANGE_FEET,
     (wall) => getDoorFlags(wall).arcaneLock,
   );
@@ -100,17 +119,20 @@ async function handleKnock(activity: {
 
   if (getPendingKnockWallUuid()) return;
 
-  const center = casterCenter(activity);
-  if (!center) return;
+  const token = casterProximityToken(activity);
+  if (!token) return;
 
-  const doors = doorsInRange(center, KNOCK_RANGE_FEET, (wall) => isLockedDoor(wall));
+  const doors = doorsInRange(token, KNOCK_RANGE_FEET, (wall) => isLockedDoor(wall));
   if (!doors.length) {
     ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Knock.None"));
     return;
   }
 
   const target = doors
-    .map((wall) => ({ wall, dist: tokenDistanceToPoint(center, doorCenter(wall)) }))
+    .map((wall) => ({
+      wall,
+      dist: tokenDistanceToPoint(token.center, doorCenter(wall)),
+    }))
     .sort((a, b) => a.dist - b.dist)[0].wall;
 
   await applyKnockToWall(target, actor);

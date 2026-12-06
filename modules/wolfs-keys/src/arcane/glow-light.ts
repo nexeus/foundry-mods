@@ -7,6 +7,7 @@ import {
   MODULE_ID,
 } from "../constants.ts";
 import { flagBool, getDoorFlags, resolveLiveWall } from "../doors/flags.ts";
+import { levelsDataForPlaceable } from "../doors/levels.ts";
 import { doorCenter } from "../doors/proximity.ts";
 
 interface AmbientLightLike {
@@ -43,6 +44,7 @@ function sceneForWall(wall: WallDocumentLike): SceneLike | null {
 
 function buildLightData(wall: WallDocumentLike): Record<string, unknown> {
   const center = doorCenter(wall);
+  const levelData = levelsDataForPlaceable(wall);
   return {
     x: center.x,
     y: center.y,
@@ -50,6 +52,8 @@ function buildLightData(wall: WallDocumentLike): Record<string, unknown> {
     walls: false,
     vision: false,
     hidden: false,
+    levels: levelData.levels,
+    ...(levelData.elevation !== undefined ? { elevation: levelData.elevation } : {}),
     config: {
       bright: 0,
       dim: ARCANE_GLOW_DIM_FEET,
@@ -66,6 +70,17 @@ function buildLightData(wall: WallDocumentLike): Record<string, unknown> {
         wallId: wall.id,
       },
     },
+  };
+}
+
+function lightSyncData(wall: WallDocumentLike): Record<string, unknown> {
+  const center = doorCenter(wall);
+  const levelData = levelsDataForPlaceable(wall);
+  return {
+    x: center.x,
+    y: center.y,
+    levels: levelData.levels,
+    ...(levelData.elevation !== undefined ? { elevation: levelData.elevation } : {}),
   };
 }
 
@@ -95,11 +110,10 @@ export async function ensureArcaneGlowLight(wall: WallDocumentLike): Promise<voi
     : undefined;
 
   if (existing) {
-    const center = doorCenter(live);
     try {
-      await existing.update?.({ x: center.x, y: center.y });
+      await existing.update?.(lightSyncData(live));
     } catch {
-      // ignore position sync failures
+      // ignore sync failures
     }
     return;
   }
@@ -160,13 +174,14 @@ export async function setArcaneLockPlayerKnown(
   await syncArcaneGlowLight(live);
 }
 
-function wallFlagUpdateTouchesGlow(changes: Record<string, unknown>): boolean {
+function wallUpdateTouchesGlow(changes: Record<string, unknown>): boolean {
+  if ("levels" in changes || "elevation" in changes || "c" in changes) return true;
+
   const flagChanges = changes?.flags as Record<string, unknown> | undefined;
   const moduleFlags = flagChanges?.[MODULE_ID] as Record<string, unknown> | undefined;
 
   if (moduleFlags) {
     const keys = Object.keys(moduleFlags);
-    // Ignore light-id bookkeeping so create/remove does not re-enter.
     const meaningful = keys.some(
       (k) =>
         k === FLAG_ARCANE_LOCK ||
@@ -198,7 +213,7 @@ export function registerGlowLightHooks(): void {
     const wall = args[0] as WallDocumentLike;
     const changes = (args[1] ?? {}) as Record<string, unknown>;
     if (!wall?.isDoor) return;
-    if (!wallFlagUpdateTouchesGlow(changes)) return;
+    if (!wallUpdateTouchesGlow(changes)) return;
 
     const known = flagBool(wall.getFlag(MODULE_ID, FLAG_ARCANE_PLAYER_KNOWN));
     const arcane = flagBool(wall.getFlag(MODULE_ID, FLAG_ARCANE_LOCK));

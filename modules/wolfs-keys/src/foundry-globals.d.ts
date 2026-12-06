@@ -51,6 +51,8 @@ interface WallDocumentLike {
   ds: number;
   isDoor: boolean;
   c?: number[];
+  levels?: unknown;
+  elevation?: number;
   parent: { id: string; name: string } | null;
   object?: { center?: { x: number; y: number } } | null;
   getFlag(scope: string, key: string): unknown;
@@ -98,6 +100,9 @@ interface TokenDocumentLike {
   name: string;
   actor: ActorDocumentLike | null;
   center: { x: number; y: number };
+  level?: string | null;
+  elevation?: number;
+  document?: { level?: string | null; elevation?: number } | null;
   object?: { center: { x: number; y: number } } | null;
 }
 
@@ -161,12 +166,19 @@ interface GameLike {
       ): Promise<unknown>;
     } | null;
     grid: { size: number; distance: number };
+    level?: { id?: string } | null;
+    inferLevelFromElevation?(
+      elevation: number,
+      options?: { levels?: Set<string> },
+    ): { id?: string } | null;
     controls?: { doors?: { children?: unknown[] } };
     tokens: {
       controlled: Array<{
         document: TokenDocumentLike;
         center: { x: number; y: number };
         actor: ActorDocumentLike | null;
+        level?: string | null;
+        elevation?: number;
       }>;
     };
   };

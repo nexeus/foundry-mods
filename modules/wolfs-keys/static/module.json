@@ -2,7 +2,7 @@
   "id": "wolfs-keys",
   "title": "Wolf's Keys",
   "description": "Create keys from doors, set lockpick DCs, and support Arcane Lock (+10 DC, Knock, Detect Magic blue light) for dnd5e on Foundry V14.",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "type": "module",
   "compatibility": {
     "minimum": "14",

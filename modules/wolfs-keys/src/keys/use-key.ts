@@ -5,7 +5,11 @@ import {
   isClosedUnlockedDoor,
   isLockedDoor,
 } from "../doors/flags.ts";
-import { findNearbyControlledToken, isTokenNearDoor } from "../doors/proximity.ts";
+import {
+  findNearbyControlledToken,
+  isTokenNearDoor,
+  type ProximityToken,
+} from "../doors/proximity.ts";
 import { emitDoorRequest, setDoorStateAsGm } from "../socket.ts";
 
 export function findKeyForDoor(
@@ -43,11 +47,11 @@ export function findWallForKeyFlags(
 async function applyKeyDoorChange(
   wall: WallDocumentLike,
   actor: ActorDocumentLike,
-  tokenCenter: { x: number; y: number },
+  token: ProximityToken,
   mode: "lock" | "unlock",
   key: ItemDocumentLike,
 ): Promise<boolean> {
-  if (!isTokenNearDoor(tokenCenter, wall)) {
+  if (!isTokenNearDoor(token, wall)) {
     ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Key.TooFar"));
     return false;
   }
@@ -78,7 +82,7 @@ async function applyKeyDoorChange(
 export async function unlockDoorWithKey(
   wall: WallDocumentLike,
   actor: ActorDocumentLike,
-  tokenCenter: { x: number; y: number },
+  token: ProximityToken,
 ): Promise<boolean> {
   if (!isLockedDoor(wall)) {
     ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Key.NoLockedMatch"));
@@ -91,13 +95,13 @@ export async function unlockDoorWithKey(
     return false;
   }
 
-  return applyKeyDoorChange(wall, actor, tokenCenter, "unlock", key);
+  return applyKeyDoorChange(wall, actor, token, "unlock", key);
 }
 
 export async function lockDoorWithKey(
   wall: WallDocumentLike,
   actor: ActorDocumentLike,
-  tokenCenter: { x: number; y: number },
+  token: ProximityToken,
 ): Promise<boolean> {
   if (!isClosedUnlockedDoor(wall)) {
     ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Key.NoUnlockedMatch"));
@@ -110,7 +114,7 @@ export async function lockDoorWithKey(
     return false;
   }
 
-  return applyKeyDoorChange(wall, actor, tokenCenter, "lock", key);
+  return applyKeyDoorChange(wall, actor, token, "lock", key);
 }
 
 async function useKeyItemOnWall(
@@ -151,8 +155,8 @@ async function useKeyItemOnWall(
     return;
   }
 
-  if (mode === "lock") await lockDoorWithKey(wall, actor, token.center);
-  else await unlockDoorWithKey(wall, actor, token.center);
+  if (mode === "lock") await lockDoorWithKey(wall, actor, token as ProximityToken);
+  else await unlockDoorWithKey(wall, actor, token as ProximityToken);
 }
 
 export async function useKeyItem(item: ItemDocumentLike): Promise<void> {

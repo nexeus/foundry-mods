@@ -1,7 +1,16 @@
 import { INTERACT_DISTANCE_SPACES } from "../constants.ts";
+import { tokenSharesLevelWithWall } from "./levels.ts";
 
-export function getControlledTokens() {
-  return game.canvas?.tokens?.controlled ?? [];
+export interface ProximityToken {
+  center: { x: number; y: number };
+  level?: string | null;
+  elevation?: number;
+  document?: { level?: string | null; elevation?: number } | null;
+  actor?: ActorDocumentLike | null;
+}
+
+export function getControlledTokens(): ProximityToken[] {
+  return (game.canvas?.tokens?.controlled ?? []) as unknown as ProximityToken[];
 }
 
 export function doorCenter(wall: WallDocumentLike): { x: number; y: number } {
@@ -34,20 +43,26 @@ export function tokenDistanceToPoint(
 }
 
 export function isTokenNearDoor(
-  tokenCenter: { x: number; y: number },
+  token: ProximityToken | { x: number; y: number },
   wall: WallDocumentLike,
   spaces = INTERACT_DISTANCE_SPACES,
 ): boolean {
+  const proximityToken: ProximityToken =
+    "center" in token
+      ? token
+      : { center: token };
+
+  if (!tokenSharesLevelWithWall(proximityToken, wall)) return false;
+
   const gridSize = game.canvas?.grid?.size || 100;
   const maxDist = spaces * gridSize;
-  return tokenDistanceToPoint(tokenCenter, doorCenter(wall)) <= maxDist;
+  return tokenDistanceToPoint(proximityToken.center, doorCenter(wall)) <= maxDist;
 }
 
-export function findNearbyControlledToken(wall: WallDocumentLike) {
+export function findNearbyControlledToken(wall: WallDocumentLike): ProximityToken | null {
   const tokens = getControlledTokens().filter((t) => t.actor);
   return (
-    tokens.find((t) => isTokenNearDoor(t.center, wall)) ??
-    tokens[0] ??
+    tokens.find((t) => isTokenNearDoor(t, wall)) ??
     null
   );
 }

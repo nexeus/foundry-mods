@@ -5,7 +5,13 @@ import {
   passwordsMatch,
   resolveLiveWall,
 } from "../doors/flags.ts";
-import { doorCenter, isTokenNearDoor, tokenDistanceToPoint } from "../doors/proximity.ts";
+import { tokenSharesLevelWithWall } from "../doors/levels.ts";
+import {
+  doorCenter,
+  isTokenNearDoor,
+  tokenDistanceToPoint,
+  type ProximityToken,
+} from "../doors/proximity.ts";
 import { emitDoorRequest, setDoorStateAsGm } from "../socket.ts";
 
 function feetToSpaces(feet: number): number {
@@ -37,13 +43,13 @@ export function canOfferPassword(wall: WallDocumentLike): boolean {
 export async function unlockDoorWithPassword(
   wall: WallDocumentLike,
   actor: ActorDocumentLike,
-  tokenCenter: { x: number; y: number },
+  token: ProximityToken,
   attempt: string,
 ): Promise<boolean> {
   const live = resolveLiveWall(wall);
   if (!isLockedDoor(live)) return false;
 
-  if (!isTokenNearDoor(tokenCenter, live)) {
+  if (!isTokenNearDoor(token, live)) {
     ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Key.TooFar"));
     return false;
   }
@@ -85,7 +91,7 @@ export async function unlockDoorWithPassword(
 export async function promptPasswordUnlock(
   wall: WallDocumentLike,
   actor: ActorDocumentLike,
-  tokenCenter: { x: number; y: number },
+  token: ProximityToken,
 ): Promise<void> {
   if (!canOfferPassword(wall)) {
     ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Password.NotAvailable"));
@@ -113,12 +119,12 @@ export async function promptPasswordUnlock(
   })) as string | null | undefined;
 
   if (result == null || result === "") return;
-  await unlockDoorWithPassword(wall, actor, tokenCenter, result);
+  await unlockDoorWithPassword(wall, actor, token, result);
 }
 
-function speakerTokenCenter(message: {
+function speakerProximityToken(message: {
   speaker?: { token?: string | null; actor?: string | null; scene?: string | null };
-}): { x: number; y: number; actor: ActorDocumentLike | null } | null {
+}): (ProximityToken & { actor: ActorDocumentLike }) | null {
   const speaker = message.speaker;
   const scene = game.canvas?.scene;
   if (!scene || !speaker) return null;
@@ -129,15 +135,23 @@ function speakerTokenCenter(message: {
         tokens?: CollectionLike<{
           id: string;
           center: { x: number; y: number };
+          level?: string | null;
+          elevation?: number;
           actor: ActorDocumentLike | null;
           object?: { center: { x: number; y: number } } | null;
+          document?: { level?: string | null; elevation?: number } | null;
         }>;
       }
     ).tokens?.get(speaker.token);
-    if (token) {
+    if (token?.actor) {
       return {
-        x: token.object?.center?.x ?? token.center.x,
-        y: token.object?.center?.y ?? token.center.y,
+        center: {
+          x: token.object?.center?.x ?? token.center.x,
+          y: token.object?.center?.y ?? token.center.y,
+        },
+        level: token.level ?? token.document?.level ?? null,
+        elevation: token.elevation ?? token.document?.elevation,
+        document: token.document ?? token,
         actor: token.actor,
       };
     }
@@ -146,11 +160,17 @@ function speakerTokenCenter(message: {
   const controlled = game.canvas?.tokens?.controlled ?? [];
   const match = controlled.find((t) => t.actor && t.actor.id === speaker.actor) ?? controlled[0];
   if (!match?.actor) return null;
-  return { x: match.center.x, y: match.center.y, actor: match.actor };
+  return {
+    center: match.center,
+    level: (match as { level?: string | null }).level ?? match.document?.level ?? null,
+    elevation: (match as { elevation?: number }).elevation ?? match.document?.elevation,
+    document: match.document,
+    actor: match.actor,
+  };
 }
 
 function findPasswordDoorNear(
-  center: { x: number; y: number },
+  token: ProximityToken,
   attempt: string,
 ): WallDocumentLike | null {
   const scene = game.canvas?.scene;
@@ -162,12 +182,13 @@ function findPasswordDoorNear(
   const matches = scene.walls.contents.filter((wall) => {
     if (!isLockedDoor(wall) || !canOfferPassword(wall)) return false;
     if (!passwordsMatch(wall, attempt)) return false;
-    return tokenDistanceToPoint(center, doorCenter(wall)) <= maxDist;
+    if (!tokenSharesLevelWithWall(token, wall)) return false;
+    return tokenDistanceToPoint(token.center, doorCenter(wall)) <= maxDist;
   });
 
   if (!matches.length) return null;
   return matches
-    .map((wall) => ({ wall, dist: tokenDistanceToPoint(center, doorCenter(wall)) }))
+    .map((wall) => ({ wall, dist: tokenDistanceToPoint(token.center, doorCenter(wall)) }))
     .sort((a, b) => a.dist - b.dist)[0].wall;
 }
 
@@ -189,7 +210,7 @@ export function registerPasswordChat(): void {
     const attempt = stripHtml(String(message.content));
     if (!attempt || attempt.includes("\n")) return;
 
-    const speaker = speakerTokenCenter(message);
+    const speaker = speakerProximityToken(message);
     if (!speaker?.actor) return;
 
     const wall = findPasswordDoorNear(speaker, attempt);

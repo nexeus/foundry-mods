@@ -31,13 +31,15 @@ function stripHtml(html: string): string {
     .trim();
 }
 
-export function canOfferPassword(wall: WallDocumentLike): boolean {
+/** Password is configured (chat works even before players "know"). */
+export function hasArcanePassword(wall: WallDocumentLike): boolean {
   const flags = getDoorFlags(wall);
-  return (
-    flags.arcaneLock &&
-    flags.arcaneLockPlayerKnown &&
-    flags.arcaneLockPassword.trim().length > 0
-  );
+  return flags.arcaneLock && flags.arcaneLockPassword.trim().length > 0;
+}
+
+/** Dialog "Enter Password" — only once players know it's Arcane Locked. */
+export function canOfferPassword(wall: WallDocumentLike): boolean {
+  return hasArcanePassword(wall) && getDoorFlags(wall).arcaneLockPlayerKnown;
 }
 
 export async function unlockDoorWithPassword(
@@ -54,7 +56,7 @@ export async function unlockDoorWithPassword(
     return false;
   }
 
-  if (!canOfferPassword(live)) {
+  if (!hasArcanePassword(live)) {
     ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Password.NotAvailable"));
     return false;
   }
@@ -180,7 +182,7 @@ function findPasswordDoorNear(
   const maxDist = maxSpaces * gridSize;
 
   const matches = scene.walls.contents.filter((wall) => {
-    if (!isLockedDoor(wall) || !canOfferPassword(wall)) return false;
+    if (!isLockedDoor(wall) || !hasArcanePassword(wall)) return false;
     if (!passwordsMatch(wall, attempt)) return false;
     if (!tokenSharesLevelWithWall(token, wall)) return false;
     return tokenDistanceToPoint(token.center, doorCenter(wall)) <= maxDist;

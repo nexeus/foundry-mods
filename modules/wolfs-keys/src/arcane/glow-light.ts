@@ -12,6 +12,7 @@ import { doorCenter } from "../doors/proximity.ts";
 
 interface AmbientLightLike {
   id: string;
+  getFlag?: (scope: string, key: string) => unknown;
   update?: (data: object) => Promise<unknown>;
   delete: (options?: object) => Promise<AmbientLightLike | undefined>;
 }
@@ -84,6 +85,22 @@ function lightSyncData(wall: WallDocumentLike): Record<string, unknown> {
   };
 }
 
+/** All glow lights tied to this wall (by stored id and/or light flags). */
+function glowLightIdsForWall(scene: SceneLike, wall: WallDocumentLike): string[] {
+  const ids = new Set<string>();
+  const flagged = getDoorFlags(wall).arcaneGlowLightId;
+  if (flagged) ids.add(flagged);
+
+  const lights = scene.lights?.contents ?? [];
+  for (const light of lights) {
+    const isGlow = flagBool(light.getFlag?.(MODULE_ID, "doorGlow"));
+    const wallId = light.getFlag?.(MODULE_ID, "wallId");
+    if (isGlow && wallId === wall.id && light.id) ids.add(light.id);
+  }
+
+  return [...ids];
+}
+
 export async function ensureArcaneGlowLight(wall: WallDocumentLike): Promise<void> {
   if (!game.user.isGM) return;
   const live = resolveLiveWall(wall);
@@ -105,15 +122,28 @@ export async function ensureArcaneGlowLight(wall: WallDocumentLike): Promise<voi
     return;
   }
 
-  const existing = flags.arcaneGlowLightId
-    ? scene.lights?.get(flags.arcaneGlowLightId)
-    : undefined;
+  const existingIds = glowLightIdsForWall(scene, live);
+  const primaryId = existingIds[0];
+  const existing = primaryId ? scene.lights?.get(primaryId) : undefined;
+
+  // Remove duplicates if any
+  if (existingIds.length > 1) {
+    const extras = existingIds.slice(1);
+    try {
+      await scene.deleteEmbeddedDocuments("AmbientLight", extras);
+    } catch {
+      // ignore
+    }
+  }
 
   if (existing) {
     try {
       await existing.update?.(lightSyncData(live));
     } catch {
       // ignore sync failures
+    }
+    if (flags.arcaneGlowLightId !== existing.id) {
+      await live.setFlag(MODULE_ID, FLAG_ARCANE_GLOW_LIGHT_ID, existing.id);
     }
     return;
   }
@@ -138,27 +168,36 @@ export async function ensureArcaneGlowLight(wall: WallDocumentLike): Promise<voi
 export async function removeArcaneGlowLight(wall: WallDocumentLike): Promise<void> {
   if (!game.user.isGM) return;
   const live = resolveLiveWall(wall);
-  const flags = getDoorFlags(live);
   const scene = sceneForWall(live);
-  const lightId = flags.arcaneGlowLightId;
+  if (!scene) {
+    await live.unsetFlag?.(MODULE_ID, FLAG_ARCANE_GLOW_LIGHT_ID);
+    return;
+  }
 
-  if (scene && lightId) {
+  const ids = glowLightIdsForWall(scene, live);
+  if (ids.length) {
     try {
-      await scene.deleteEmbeddedDocuments("AmbientLight", [lightId]);
+      await scene.deleteEmbeddedDocuments("AmbientLight", ids);
     } catch {
       // Light may already be gone
     }
   }
 
-  if (lightId) await live.unsetFlag?.(MODULE_ID, FLAG_ARCANE_GLOW_LIGHT_ID);
+  await live.unsetFlag?.(MODULE_ID, FLAG_ARCANE_GLOW_LIGHT_ID);
 }
 
-export async function syncArcaneGlowLight(wall: WallDocumentLike): Promise<void> {
-  const flags = getDoorFlags(resolveLiveWall(wall));
-  if (flags.arcaneLock && flags.arcaneLockPlayerKnown) {
-    await ensureArcaneGlowLight(wall);
+export async function syncArcaneGlowLight(
+  wall: WallDocumentLike,
+  opts?: { known?: boolean; arcaneLock?: boolean },
+): Promise<void> {
+  const live = resolveLiveWall(wall);
+  const flags = getDoorFlags(live);
+  const arcane = opts?.arcaneLock ?? flags.arcaneLock;
+  const known = opts?.known ?? flags.arcaneLockPlayerKnown;
+  if (arcane && known) {
+    await ensureArcaneGlowLight(live);
   } else {
-    await removeArcaneGlowLight(wall);
+    await removeArcaneGlowLight(live);
   }
 }
 
@@ -171,7 +210,7 @@ export async function setArcaneLockPlayerKnown(
   await live.update({
     [`flags.${MODULE_ID}.${FLAG_ARCANE_PLAYER_KNOWN}`]: known,
   });
-  await syncArcaneGlowLight(live);
+  await syncArcaneGlowLight(live, { known });
 }
 
 function wallUpdateTouchesGlow(changes: Record<string, unknown>): boolean {
@@ -202,10 +241,7 @@ export function registerGlowLightHooks(): void {
   Hooks.on("deleteWall", (...args: unknown[]) => {
     if (!game.user.isGM) return;
     const wall = args[0] as WallDocumentLike;
-    const lightId = wall?.getFlag?.(MODULE_ID, FLAG_ARCANE_GLOW_LIGHT_ID);
-    if (typeof lightId !== "string" || !lightId) return;
-    const scene = sceneForWall(wall);
-    void scene?.deleteEmbeddedDocuments("AmbientLight", [lightId]).catch(() => undefined);
+    void removeArcaneGlowLight(wall);
   });
 
   Hooks.on("updateWall", (...args: unknown[]) => {
@@ -217,7 +253,6 @@ export function registerGlowLightHooks(): void {
 
     const known = flagBool(wall.getFlag(MODULE_ID, FLAG_ARCANE_PLAYER_KNOWN));
     const arcane = flagBool(wall.getFlag(MODULE_ID, FLAG_ARCANE_LOCK));
-    if (arcane && known) void ensureArcaneGlowLight(wall);
-    else void removeArcaneGlowLight(wall);
+    void syncArcaneGlowLight(wall, { known, arcaneLock: arcane });
   });
 }

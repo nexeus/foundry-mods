@@ -106,8 +106,13 @@ function readFormState(root: Element): {
 
 async function persistFromForm(wall: WallDocumentLike, root: Element): Promise<void> {
   const live = resolveLiveWall(wall);
-  await saveDoorModuleFlags(live, readFormState(root));
-  await syncArcaneGlowLight(resolveLiveWall(wall));
+  const state = readFormState(root);
+  await saveDoorModuleFlags(live, state);
+  // Use the form intent directly so unchecking "players know" always removes the light.
+  await syncArcaneGlowLight(resolveLiveWall(wall), {
+    arcaneLock: state.arcaneLock,
+    known: state.arcaneLockPlayerKnown,
+  });
 }
 
 function injectWallConfig(app: FoundryConfigApp, element: HTMLElement): void {

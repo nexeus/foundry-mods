@@ -1,6 +1,7 @@
-import { DETECT_MAGIC_RANGE_FEET, KNOCK_RANGE_FEET } from "../constants.ts";
+import { DETECT_MAGIC_RANGE_FEET, KNOCK_RANGE_FEET, SOCKET_EVENT } from "../constants.ts";
 import { getDoorFlags, isLockedDoor } from "../doors/flags.ts";
 import { doorCenter, tokenDistanceToPoint } from "../doors/proximity.ts";
+import { setArcaneLockPlayerKnown } from "./glow-light.ts";
 import { applyKnockToWall, getPendingKnockWallUuid } from "./knock.ts";
 
 function normalizeSpellId(value: unknown): string {
@@ -69,6 +70,18 @@ async function handleDetectMagic(activity: {
   if (!doors.length) {
     ui.notifications.info(game.i18n.localize("WOLFSKEYS.DetectMagic.None"));
     return;
+  }
+
+  if (game.user.isGM) {
+    for (const wall of doors) {
+      await setArcaneLockPlayerKnown(wall, true);
+    }
+  } else {
+    game.socket.emit(SOCKET_EVENT, {
+      action: "revealArcane",
+      wallUuids: doors.map((d) => d.uuid),
+      userId: game.user.id,
+    });
   }
 
   const msg = game.i18n.format("WOLFSKEYS.DetectMagic.Revealed", { count: doors.length });

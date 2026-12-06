@@ -1,8 +1,9 @@
 /**
- * Wolf's Keys — door keys, lockpicking, and Arcane Lock for Foundry VTT (dnd5e).
+ * Wolf's Keys — door keys, lockpicking, and Arcane Lock for Foundry VTT v14 (dnd5e).
  */
 
 import { MODULE_ID } from "./constants.ts";
+import { registerGlowLightHooks } from "./arcane/glow-light.ts";
 import { registerSpellHooks } from "./arcane/spells.ts";
 import { registerDefaultDcOnLock } from "./doors/default-dc.ts";
 import { registerDoorControls } from "./doors/door-controls.ts";
@@ -29,6 +30,7 @@ Hooks.once("ready", () => {
   registerKeyItemContextMenu();
   registerDefaultDcOnLock();
   registerSpellHooks();
+  registerGlowLightHooks();
 
   console.log(`${MODULE_ID} | Ready`);
 });

@@ -1,7 +1,9 @@
 import {
   ARCANE_LOCK_DC_BONUS,
+  FLAG_ARCANE_GLOW_LIGHT_ID,
   FLAG_ARCANE_LOCK,
   FLAG_ARCANE_PASSWORD,
+  FLAG_ARCANE_PLAYER_KNOWN,
   FLAG_ARCANE_SUPPRESSED_UNTIL,
   FLAG_DOOR_LABEL,
   FLAG_KEY_ID,
@@ -18,7 +20,9 @@ export interface DoorKeyFlags {
   doorLabel?: string;
   arcaneLock: boolean;
   arcaneLockPassword: string;
+  arcaneLockPlayerKnown: boolean;
   arcaneLockSuppressedUntil: number;
+  arcaneGlowLightId: string;
 }
 
 export interface KeyItemFlags {
@@ -40,6 +44,7 @@ export function getDoorFlags(wall: WallDocumentLike): DoorKeyFlags {
   const doorLabel = wall.getFlag(MODULE_ID, FLAG_DOOR_LABEL);
   const password = wall.getFlag(MODULE_ID, FLAG_ARCANE_PASSWORD);
   const suppressed = wall.getFlag(MODULE_ID, FLAG_ARCANE_SUPPRESSED_UNTIL);
+  const lightId = wall.getFlag(MODULE_ID, FLAG_ARCANE_GLOW_LIGHT_ID);
 
   return {
     keyId,
@@ -47,8 +52,10 @@ export function getDoorFlags(wall: WallDocumentLike): DoorKeyFlags {
     doorLabel: typeof doorLabel === "string" ? doorLabel : undefined,
     arcaneLock: flagBool(wall.getFlag(MODULE_ID, FLAG_ARCANE_LOCK)),
     arcaneLockPassword: typeof password === "string" ? password : "",
+    arcaneLockPlayerKnown: flagBool(wall.getFlag(MODULE_ID, FLAG_ARCANE_PLAYER_KNOWN)),
     arcaneLockSuppressedUntil:
       typeof suppressed === "number" ? suppressed : Number(suppressed) || 0,
+    arcaneGlowLightId: typeof lightId === "string" ? lightId : "",
   };
 }
 
@@ -64,11 +71,20 @@ export function baseLockpickDC(wall: WallDocumentLike): number {
   return lockpickDC > 0 ? lockpickDC : defaultLockpickDC();
 }
 
-/** Mundane DC + Arcane Lock bonus when active. */
+/**
+ * Stored lockpick DC (Arcane Lock +10 is baked into the field).
+ * While Knock-suppressed, temporarily peel that +10 back off.
+ */
 export function effectiveLockpickDC(wall: WallDocumentLike): number {
-  const base = baseLockpickDC(wall);
-  const bonus = isArcaneLockActive(wall) ? ARCANE_LOCK_DC_BONUS : 0;
-  return base + bonus;
+  const flags = getDoorFlags(wall);
+  let dc = baseLockpickDC(wall);
+  if (flags.arcaneLock) {
+    const now = game.time?.worldTime ?? 0;
+    if (flags.arcaneLockSuppressedUntil > now) {
+      dc = Math.max(1, dc - ARCANE_LOCK_DC_BONUS);
+    }
+  }
+  return dc;
 }
 
 /** Resolve the live wall document from the current scene when possible. */
@@ -99,17 +115,10 @@ export async function ensureDoorKeyId(wall: WallDocumentLike): Promise<string> {
   return keyId;
 }
 
-export async function setDoorLockpickDC(
-  wall: WallDocumentLike,
-  dc: number | null,
-): Promise<void> {
-  if (dc && dc > 0) await wall.setFlag(MODULE_ID, FLAG_LOCKPICK_DC, Math.floor(dc));
-  else await wall.unsetFlag?.(MODULE_ID, FLAG_LOCKPICK_DC);
-}
-
 /**
- * Persist module flags with setFlag/unsetFlag so keys merge correctly
- * (wall.update on the whole flags.module object can wipe sibling keys).
+ * Persist module flags with setFlag/unsetFlag so keys merge correctly.
+ * The wall-config UI is responsible for ±10 on the DC input when Arcane Lock toggles;
+ * this function stores the provided DC as-is.
  */
 export async function saveDoorModuleFlags(
   wall: WallDocumentLike,
@@ -117,9 +126,14 @@ export async function saveDoorModuleFlags(
     lockpickDC?: number | null;
     arcaneLock?: boolean;
     arcaneLockPassword?: string;
+    arcaneLockPlayerKnown?: boolean;
   },
 ): Promise<void> {
   const live = resolveLiveWall(wall);
+
+  if ("arcaneLock" in data) {
+    await live.setFlag(MODULE_ID, FLAG_ARCANE_LOCK, Boolean(data.arcaneLock));
+  }
 
   if ("lockpickDC" in data) {
     const dc = data.lockpickDC;
@@ -127,14 +141,14 @@ export async function saveDoorModuleFlags(
     else await live.unsetFlag?.(MODULE_ID, FLAG_LOCKPICK_DC);
   }
 
-  if ("arcaneLock" in data) {
-    await live.setFlag(MODULE_ID, FLAG_ARCANE_LOCK, Boolean(data.arcaneLock));
-  }
-
   if ("arcaneLockPassword" in data) {
     const password = String(data.arcaneLockPassword ?? "");
     if (password) await live.setFlag(MODULE_ID, FLAG_ARCANE_PASSWORD, password);
     else await live.unsetFlag?.(MODULE_ID, FLAG_ARCANE_PASSWORD);
+  }
+
+  if ("arcaneLockPlayerKnown" in data) {
+    await live.setFlag(MODULE_ID, FLAG_ARCANE_PLAYER_KNOWN, Boolean(data.arcaneLockPlayerKnown));
   }
 }
 
@@ -157,7 +171,6 @@ export function isLockedDoor(wall: WallDocumentLike): boolean {
   return wall.isDoor && wall.ds === CONST.WALL_DOOR_STATES.LOCKED;
 }
 
-/** Closed but not locked — can be locked with a key. */
 export function isClosedUnlockedDoor(wall: WallDocumentLike): boolean {
   return wall.isDoor && wall.ds === CONST.WALL_DOOR_STATES.CLOSED;
 }

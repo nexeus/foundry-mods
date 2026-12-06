@@ -4,6 +4,7 @@ import {
   MODULE_ID,
   SOCKET_EVENT,
 } from "./constants.ts";
+import { setArcaneLockPlayerKnown } from "./arcane/glow-light.ts";
 import {
   effectiveLockpickDC,
   getDoorFlags,
@@ -30,6 +31,11 @@ export type SocketRequest =
   | {
       action: "suppressArcane";
       wallUuid: string;
+      userId: string;
+    }
+  | {
+      action: "revealArcane";
+      wallUuids: string[];
       userId: string;
     }
   | {
@@ -168,6 +174,18 @@ async function handleSuppressArcane(
   await wall.setFlag(MODULE_ID, FLAG_ARCANE_SUPPRESSED_UNTIL, until);
 }
 
+async function handleRevealArcane(
+  data: Extract<SocketRequest, { action: "revealArcane" }>,
+) {
+  const gm = activeGmUser();
+  if (!gm || gm.id !== game.user.id) return;
+  for (const uuid of data.wallUuids) {
+    const wall = await resolveWall(uuid);
+    if (!wall) continue;
+    await setArcaneLockPlayerKnown(wall, true);
+  }
+}
+
 async function handleKnockDoor(data: Extract<SocketRequest, { action: "knockDoor" }>) {
   const gm = activeGmUser();
   if (!gm || gm.id !== game.user.id) return;
@@ -190,6 +208,7 @@ export function registerSocket(): void {
     if (!data || typeof data !== "object") return;
     if (data.action === "setDoor") void handleSetDoor(data);
     if (data.action === "suppressArcane") void handleSuppressArcane(data);
+    if (data.action === "revealArcane") void handleRevealArcane(data);
     if (data.action === "knockDoor") void handleKnockDoor(data);
     if (data.action === "error") handleError(data);
   });

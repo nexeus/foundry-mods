@@ -11,6 +11,7 @@ import {
 } from "../keys/use-key.ts";
 import { attemptLockpick } from "../lockpick/attempt.ts";
 import { actorKnowsKnock, castKnockOnDoor } from "../arcane/knock.ts";
+import { lockpickButtonLabel } from "../settings.ts";
 
 async function openLockedDoorDialog(wall: WallDocumentLike): Promise<void> {
   const token = findNearbyControlledToken(wall);
@@ -21,7 +22,8 @@ async function openLockedDoorDialog(wall: WallDocumentLike): Promise<void> {
 
   const actor = token.actor;
   const hasKey = !!findKeyForDoor(actor, wall);
-  const canPick = effectiveLockpickDC(wall) > 0;
+  const lockpickDC = effectiveLockpickDC(wall);
+  const canPick = lockpickDC > 0;
   const canKnock = actorKnowsKnock(actor);
 
   type Choice = "key" | "pick" | "knock" | "cancel";
@@ -34,7 +36,7 @@ async function openLockedDoorDialog(wall: WallDocumentLike): Promise<void> {
 
   if (canPick) {
     buttons.push({
-      label: game.i18n.localize("WOLFSKEYS.Door.PickLock"),
+      label: lockpickButtonLabel(lockpickDC),
       icon: "fa-solid fa-unlock",
       action: "pick",
       default: !hasKey,

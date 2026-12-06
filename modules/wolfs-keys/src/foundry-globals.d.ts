@@ -122,11 +122,42 @@ interface GameLike {
   user: UserLike;
   users: CollectionLike<UserLike>;
   actors: CollectionLike<ActorDocumentLike>;
-  scenes: CollectionLike<{ id: string; name: string; walls: CollectionLike<WallDocumentLike> }>;
+  scenes: CollectionLike<{
+    id: string;
+    name: string;
+    walls: CollectionLike<WallDocumentLike>;
+    lights?: CollectionLike<{ id: string }>;
+    createEmbeddedDocuments?(
+      type: string,
+      data: object[],
+      options?: object,
+    ): Promise<Array<{ id: string }>>;
+    deleteEmbeddedDocuments?(
+      type: string,
+      ids: string[],
+      options?: object,
+    ): Promise<unknown>;
+  }>;
   time?: { worldTime: number };
   canvas: {
     ready: boolean;
-    scene: { id: string; name: string; walls: CollectionLike<WallDocumentLike>; grid: { size: number } } | null;
+    scene: {
+      id: string;
+      name: string;
+      walls: CollectionLike<WallDocumentLike>;
+      grid: { size: number };
+      lights?: CollectionLike<{ id: string }>;
+      createEmbeddedDocuments?(
+        type: string,
+        data: object[],
+        options?: object,
+      ): Promise<Array<{ id: string }>>;
+      deleteEmbeddedDocuments?(
+        type: string,
+        ids: string[],
+        options?: object,
+      ): Promise<unknown>;
+    } | null;
     grid: { size: number; distance: number };
     controls?: { doors?: { children?: unknown[] } };
     tokens: {

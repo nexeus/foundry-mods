@@ -1,14 +1,14 @@
 import {
-  ARCANE_LOCK_SUPPRESS_SECONDS,
   DETECT_MAGIC_RANGE_FEET,
   FLAG_ARCANE_PLAYER_KNOWN,
-  FLAG_ARCANE_SUPPRESSED_UNTIL,
   KNOCK_RANGE_FEET,
   MODULE_ID,
+  SOCKET_EVENT,
 } from "../constants.ts";
 import { getDoorFlags, isArcaneLockActive, isLockedDoor } from "../doors/flags.ts";
 import { doorCenter, tokenDistanceToPoint } from "../doors/proximity.ts";
 import { refreshArcaneGlows } from "./glow.ts";
+import { applyKnockToWall, getPendingKnockWallUuid } from "./knock.ts";
 
 function normalizeSpellId(value: unknown): string {
   return String(value ?? "")
@@ -62,12 +62,15 @@ async function handleDetectMagic(activity: {
   actor?: ActorDocumentLike | null;
 }): Promise<void> {
   const center = casterCenter(activity);
-  if (!center) return;
+  if (!center) {
+    ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Door.NoToken"));
+    return;
+  }
 
   const doors = doorsInRange(
     center,
     DETECT_MAGIC_RANGE_FEET,
-    (wall) => getDoorFlags(wall).arcaneLock && isLockedDoor(wall),
+    (wall) => getDoorFlags(wall).arcaneLock,
   );
 
   if (!doors.length) {
@@ -75,73 +78,55 @@ async function handleDetectMagic(activity: {
     return;
   }
 
-  // GM applies player-known so all clients see password option + glow
   if (game.user.isGM) {
     for (const wall of doors) {
       await wall.setFlag(MODULE_ID, FLAG_ARCANE_PLAYER_KNOWN, true);
     }
+    refreshArcaneGlows();
   } else {
-    game.socket.emit(`module.${MODULE_ID}`, {
+    game.socket.emit(SOCKET_EVENT, {
       action: "revealArcane",
       wallUuids: doors.map((d) => d.uuid),
       userId: game.user.id,
     });
   }
 
-  refreshArcaneGlows();
   ui.notifications.info(
     game.i18n.format("WOLFSKEYS.DetectMagic.Revealed", { count: doors.length }),
   );
 }
 
-async function suppressArcaneLock(wall: WallDocumentLike): Promise<void> {
-  const until = (game.time?.worldTime ?? 0) + ARCANE_LOCK_SUPPRESS_SECONDS;
-  await wall.setFlag(MODULE_ID, FLAG_ARCANE_SUPPRESSED_UNTIL, until);
-  refreshArcaneGlows();
-}
-
 async function handleKnock(activity: {
   actor?: ActorDocumentLike | null;
 }): Promise<void> {
+  const actor = activity.actor;
+  if (!actor) return;
+
+  const pending = getPendingKnockWallUuid();
+  if (pending) {
+    // Door dialog is already applying effects via castKnockOnDoor
+    return;
+  }
+
   const center = casterCenter(activity);
   if (!center) return;
 
   const doors = doorsInRange(
     center,
     KNOCK_RANGE_FEET,
-    (wall) => isLockedDoor(wall) && isArcaneLockActive(wall),
-  );
+    (wall) => isLockedDoor(wall) && (isArcaneLockActive(wall) || true),
+  ).filter((wall) => isLockedDoor(wall));
 
   if (!doors.length) {
     ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Knock.None"));
     return;
   }
 
-  let target = doors[0];
-  if (doors.length > 1) {
-    // Prefer the closest door
-    target = doors
-      .map((wall) => ({ wall, dist: tokenDistanceToPoint(center, doorCenter(wall)) }))
-      .sort((a, b) => a.dist - b.dist)[0].wall;
-  }
+  const target = doors
+    .map((wall) => ({ wall, dist: tokenDistanceToPoint(center, doorCenter(wall)) }))
+    .sort((a, b) => a.dist - b.dist)[0].wall;
 
-  if (game.user.isGM) {
-    await suppressArcaneLock(target);
-  } else {
-    game.socket.emit(`module.${MODULE_ID}`, {
-      action: "suppressArcane",
-      wallUuid: target.uuid,
-      userId: game.user.id,
-    });
-  }
-
-  const actorName = activity.actor?.name ?? game.user.id;
-  await ChatMessage.create({
-    content: `<p>${game.i18n.format("WOLFSKEYS.Knock.Suppressed", {
-      name: actorName,
-      minutes: 10,
-    })}</p>`,
-  });
+  await applyKnockToWall(target, actor);
 }
 
 export function registerSpellHooks(): void {
@@ -153,19 +138,25 @@ export function registerSpellHooks(): void {
     };
     if (!activity) return;
 
-    const id = activitySpellIdentity(activity);
+    // Activity may nest the spell item differently
+    const item =
+      activity.item ??
+      (foundry.utils.getProperty(activity, "item") as typeof activity.item);
+
+    const wrapped = { ...activity, item, actor: activity.actor ?? item?.actor ?? null };
+    const id = activitySpellIdentity(wrapped);
+
     if (id.includes("detectmagic")) {
-      void handleDetectMagic(activity);
+      void handleDetectMagic(wrapped);
       return;
     }
-    if (id === "knock" || id.endsWith("knock")) {
-      void handleKnock(activity);
+    if (id === "knock") {
+      void handleKnock(wrapped);
     }
   };
 
   Hooks.on("dnd5e.postUseActivity", handler);
   Hooks.on("dnd5e.useItem", (...args: unknown[]) => {
-    // Legacy path: item is first arg
     const item = args[0] as {
       name?: string;
       identifier?: string;

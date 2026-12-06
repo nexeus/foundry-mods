@@ -1,7 +1,5 @@
 import {
-  canAttemptPassword,
   effectiveLockpickDC,
-  getDoorFlags,
   isClosedUnlockedDoor,
   isLockedDoor,
 } from "./flags.ts";
@@ -12,8 +10,7 @@ import {
   unlockDoorWithKey,
 } from "../keys/use-key.ts";
 import { attemptLockpick } from "../lockpick/attempt.ts";
-import { attemptPasswordUnlock } from "../arcane/password.ts";
-import { lockpickButtonLabel } from "../settings.ts";
+import { actorKnowsKnock, castKnockOnDoor } from "../arcane/knock.ts";
 
 async function openLockedDoorDialog(wall: WallDocumentLike): Promise<void> {
   const token = findNearbyControlledToken(wall);
@@ -23,24 +20,34 @@ async function openLockedDoorDialog(wall: WallDocumentLike): Promise<void> {
   }
 
   const actor = token.actor;
-  const flags = getDoorFlags(wall);
   const hasKey = !!findKeyForDoor(actor, wall);
-  const dc = effectiveLockpickDC(wall);
-  const canPick = dc > 0;
-  const canPassword = canAttemptPassword(wall);
+  const canPick = effectiveLockpickDC(wall) > 0;
+  const canKnock = actorKnowsKnock(actor);
 
-  if (!hasKey && !canPick && !canPassword) {
-    ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Door.NoKey"));
-    return;
-  }
-
-  type Choice = "key" | "pick" | "password" | "cancel";
+  type Choice = "key" | "pick" | "knock" | "cancel";
   const buttons: Array<{
     label: string;
     action: Choice;
     icon?: string;
     default?: boolean;
   }> = [];
+
+  if (canPick) {
+    buttons.push({
+      label: game.i18n.localize("WOLFSKEYS.Door.PickLock"),
+      icon: "fa-solid fa-unlock",
+      action: "pick",
+      default: !hasKey,
+    });
+  }
+
+  if (canKnock) {
+    buttons.push({
+      label: game.i18n.localize("WOLFSKEYS.Door.CastKnock"),
+      icon: "fa-solid fa-hand-sparkles",
+      action: "knock",
+    });
+  }
 
   if (hasKey) {
     buttons.push({
@@ -51,37 +58,15 @@ async function openLockedDoorDialog(wall: WallDocumentLike): Promise<void> {
     });
   }
 
-  if (canPick) {
-    buttons.push({
-      label: lockpickButtonLabel(dc),
-      icon: "fa-solid fa-unlock",
-      action: "pick",
-      default: !hasKey,
-    });
-  }
-
-  if (canPassword) {
-    buttons.push({
-      label: game.i18n.localize("WOLFSKEYS.Door.EnterPassword"),
-      icon: "fa-solid fa-scroll",
-      action: "password",
-      default: !hasKey && !canPick,
-    });
-  }
-
   buttons.push({
     label: game.i18n.localize("WOLFSKEYS.Door.Cancel"),
     icon: "fa-solid fa-times",
     action: "cancel",
   });
 
-  const hint = flags.arcaneLock
-    ? game.i18n.localize("WOLFSKEYS.Door.LockedHintArcane")
-    : game.i18n.localize("WOLFSKEYS.Door.LockedHint");
-
   const choice = (await foundry.applications.api.DialogV2.wait({
     window: { title: game.i18n.localize("WOLFSKEYS.Door.LockedTitle") },
-    content: `<div class="wolfs-keys-dialog"><p>${hint}</p></div>`,
+    content: `<div class="wolfs-keys-dialog"><p>${game.i18n.localize("WOLFSKEYS.Door.LockedHint")}</p></div>`,
     buttons,
     rejectClose: false,
   })) as Choice | null;
@@ -98,8 +83,8 @@ async function openLockedDoorDialog(wall: WallDocumentLike): Promise<void> {
     return;
   }
 
-  if (choice === "password") {
-    await attemptPasswordUnlock(wall, actor, token.center);
+  if (choice === "knock") {
+    await castKnockOnDoor(wall, actor);
   }
 }
 
@@ -116,17 +101,12 @@ export function registerDoorControls(): void {
       const wall = this.wall?.document;
       if (wall && isLockedDoor(wall) && !game.user.isGM) {
         const token = findNearbyControlledToken(wall);
-        const actor = token?.actor;
-        const useful =
-          !!actor &&
-          (!!findKeyForDoor(actor, wall) ||
-            effectiveLockpickDC(wall) > 0 ||
-            canAttemptPassword(wall));
-
-        if (useful) {
+        if (token?.actor) {
           void openLockedDoorDialog(wall);
           return;
         }
+        ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Door.NoToken"));
+        return;
       }
 
       return originalDown.call(this, event);

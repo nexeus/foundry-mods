@@ -38,6 +38,12 @@ export type SocketRequest =
       userId: string;
     }
   | {
+      action: "knockDoor";
+      wallUuid: string;
+      actorUuid: string;
+      userId: string;
+    }
+  | {
       action: "error";
       message: string;
       targetUserId: string;
@@ -171,6 +177,18 @@ async function handleSuppressArcane(
   refreshArcaneGlows();
 }
 
+async function handleKnockDoor(data: Extract<SocketRequest, { action: "knockDoor" }>) {
+  const gm = activeGmUser();
+  if (!gm || gm.id !== game.user.id) return;
+  const wall = await resolveWall(data.wallUuid);
+  if (!wall || !isLockedDoor(wall)) return;
+
+  const until = (game.time?.worldTime ?? 0) + ARCANE_LOCK_SUPPRESS_SECONDS;
+  await wall.setFlag(MODULE_ID, FLAG_ARCANE_SUPPRESSED_UNTIL, until);
+  await wall.update({ ds: CONST.WALL_DOOR_STATES.CLOSED });
+  refreshArcaneGlows();
+}
+
 function handleError(data: Extract<SocketRequest, { action: "error" }>) {
   if (data.targetUserId !== game.user.id) return;
   ui.notifications.warn(data.message);
@@ -183,6 +201,7 @@ export function registerSocket(): void {
     if (data.action === "setDoor") void handleSetDoor(data);
     if (data.action === "revealArcane") void handleRevealArcane(data);
     if (data.action === "suppressArcane") void handleSuppressArcane(data);
+    if (data.action === "knockDoor") void handleKnockDoor(data);
     if (data.action === "error") handleError(data);
   });
 }

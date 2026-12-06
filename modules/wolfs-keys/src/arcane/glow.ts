@@ -1,74 +1,134 @@
 import { getDoorFlags, isArcaneLockActive } from "../doors/flags.ts";
 
 const GLOW_NAME = "wolfs-keys-arcane-glow";
+const NORMAL_TINT = 0xffffff;
+const GLOW_TINT = 0x60a5fa;
 
 interface DoorControlLike {
   wall?: { document: WallDocumentLike };
-  children?: unknown[];
-  addChild?(child: unknown): unknown;
+  icon?: { tint: number };
+  addChildAt?(child: unknown, index: number): unknown;
   removeChild?(child: unknown): unknown;
-  getChildByName?(name: string): { destroy?: () => void } | null;
+  getChildByName?(name: string): { destroy?: (options?: object) => void } | null;
+  draw?: (...args: unknown[]) => Promise<DoorControlLike>;
 }
 
-function shouldGlow(wall: WallDocumentLike): boolean {
+function getPIXI(): {
+  Graphics: new () => {
+    name: string;
+    clear: () => unknown;
+    beginFill: (color: number, alpha?: number) => unknown;
+    drawCircle: (x: number, y: number, r: number) => unknown;
+    endFill: () => unknown;
+    lineStyle: (width: number, color: number, alpha?: number) => unknown;
+    destroy: (options?: object) => void;
+  };
+} | null {
+  return (globalThis as { PIXI?: {
+    Graphics: new () => {
+      name: string;
+      clear: () => unknown;
+      beginFill: (color: number, alpha?: number) => unknown;
+      drawCircle: (x: number, y: number, r: number) => unknown;
+      endFill: () => unknown;
+      lineStyle: (width: number, color: number, alpha?: number) => unknown;
+      destroy: (options?: object) => void;
+    };
+  } }).PIXI ?? null;
+}
+
+export function shouldGlow(wall: WallDocumentLike | null | undefined): boolean {
+  if (!wall) return false;
   const flags = getDoorFlags(wall);
+  // Visible magical aura once players know about it (Detect Magic / GM toggle)
   return flags.arcaneLock && flags.arcaneLockPlayerKnown && isArcaneLockActive(wall);
 }
 
-function ensurePixiGlow(door: DoorControlLike): void {
-  const PIXI = (globalThis as { PIXI?: {
-    Graphics: new () => {
-      name: string;
-      clear: () => void;
-      beginFill: (color: number, alpha?: number) => void;
-      drawCircle: (x: number, y: number, r: number) => void;
-      endFill: () => void;
-      lineStyle: (width: number, color: number, alpha?: number) => void;
-      destroy: () => void;
-    };
-  } }).PIXI;
-
-  if (!PIXI || !door.addChild) return;
-
+function clearGlow(door: DoorControlLike): void {
   const existing = door.getChildByName?.(GLOW_NAME);
-  existing?.destroy?.();
-  if (existing && door.removeChild) door.removeChild(existing);
+  if (existing) {
+    door.removeChild?.(existing);
+    existing.destroy?.({ children: true });
+  }
+  if (door.icon) door.icon.tint = NORMAL_TINT;
+}
 
+function applyGlow(door: DoorControlLike): void {
   const wall = door.wall?.document;
-  if (!wall || !shouldGlow(wall)) return;
+  clearGlow(door);
+  if (!shouldGlow(wall)) return;
+
+  // Reliable visible cue even if Graphics compositing fails
+  if (door.icon) door.icon.tint = GLOW_TINT;
+
+  const PIXI = getPIXI();
+  if (!PIXI || !door.addChildAt) return;
 
   const glow = new PIXI.Graphics();
   glow.name = GLOW_NAME;
-  glow.beginFill(0x3b82f6, 0.35);
-  glow.drawCircle(0, 0, 28);
+  glow.beginFill(0x3b82f6, 0.45);
+  glow.drawCircle(0, 0, 30);
   glow.endFill();
-  glow.lineStyle(3, 0x93c5fd, 0.9);
-  glow.drawCircle(0, 0, 32);
-  door.addChild(glow);
+  glow.lineStyle(4, 0x93c5fd, 1);
+  glow.drawCircle(0, 0, 34);
+  door.addChildAt(glow, 0);
+}
+
+function iterDoorControls(): DoorControlLike[] {
+  const canvas = game.canvas as {
+    walls?: { placeables?: Array<{ doorControl?: DoorControlLike | null }> };
+    controls?: { doors?: { children?: DoorControlLike[] } };
+  };
+
+  const fromWalls =
+    canvas.walls?.placeables
+      ?.map((wall) => wall.doorControl)
+      .filter((d): d is DoorControlLike => !!d) ?? [];
+
+  if (fromWalls.length) return fromWalls;
+
+  return canvas.controls?.doors?.children ?? [];
 }
 
 export function refreshArcaneGlows(): void {
-  const doors = (
-    game.canvas as {
-      controls?: { doors?: { children?: DoorControlLike[] } };
-    }
-  )?.controls?.doors?.children;
-
-  if (!doors?.length) return;
-  for (const door of doors) ensurePixiGlow(door);
+  for (const door of iterDoorControls()) applyGlow(door);
 }
+
+let patched = false;
 
 export function registerArcaneGlow(): void {
   Hooks.on("canvasReady", () => {
-    refreshArcaneGlows();
+    patchDoorControlDraw();
+    // Door icons finish drawing slightly after canvasReady
+    setTimeout(() => refreshArcaneGlows(), 100);
+    setTimeout(() => refreshArcaneGlows(), 500);
   });
 
   Hooks.on("updateWall", () => {
-    refreshArcaneGlows();
+    setTimeout(() => refreshArcaneGlows(), 50);
   });
 
-  // Door controls redraw frequently; refresh shortly after
-  Hooks.on("refreshDoorControls", () => {
-    refreshArcaneGlows();
+  Hooks.on("createWall", () => {
+    setTimeout(() => refreshArcaneGlows(), 50);
   });
+}
+
+function patchDoorControlDraw(): void {
+  if (patched) return;
+  const DoorControl = foundry.canvas.containers.DoorControl as unknown as {
+    prototype: DoorControlLike;
+  };
+  const original = DoorControl.prototype.draw;
+  if (typeof original !== "function") return;
+
+  DoorControl.prototype.draw = async function patchedDraw(
+    this: DoorControlLike,
+    ...args: unknown[]
+  ) {
+    const result = await original.apply(this, args);
+    applyGlow(this);
+    return result;
+  };
+
+  patched = true;
 }

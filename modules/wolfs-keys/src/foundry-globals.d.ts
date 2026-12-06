@@ -66,6 +66,11 @@ interface ItemDocumentLike {
   getFlag(scope: string, key: string): unknown;
   setFlag(scope: string, key: string, value: unknown): Promise<ItemDocumentLike>;
   toObject(): Record<string, unknown>;
+  use?(
+    config?: Record<string, unknown>,
+    dialog?: Record<string, unknown>,
+    message?: Record<string, unknown>,
+  ): Promise<unknown>;
 }
 
 interface ActorDocumentLike {

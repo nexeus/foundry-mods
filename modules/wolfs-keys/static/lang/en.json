@@ -46,7 +46,7 @@
   "WOLFSKEYS.Password.NotAvailable": "No password option is available for this door.",
   "WOLFSKEYS.Password.Wrong": "That password has no effect.",
   "WOLFSKEYS.Password.WrongChat": "{name} spoke an incorrect password.",
-  "WOLFSKEYS.Password.Success": "{name} spoke the correct password and the lock opened.",
+  "WOLFSKEYS.Password.Success": "The lock clicks.",
   "WOLFSKEYS.Lockpick.NoTools": "{name} needs thieves' tools in inventory.",
   "WOLFSKEYS.Lockpick.NotProficient": "{name} is not proficient with thieves' tools.",
   "WOLFSKEYS.Lockpick.NoDC": "This door has no lockpick DC set.",

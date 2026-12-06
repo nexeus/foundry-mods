@@ -1,0 +1,21 @@
+{
+  "WOLFPLIGHTS.Title": "Wolf's Player Lights",
+  "WOLFPLIGHTS.Config.Heading": "Wolf's Player Lights",
+  "WOLFPLIGHTS.Config.PlayerToggle": "Players can toggle on/off",
+  "WOLFPLIGHTS.Config.PlayerToggleHint": "Players near this light can snuff it out or light it again (right-click the light).",
+  "WOLFPLIGHTS.Config.Portable": "Players can pick up",
+  "WOLFPLIGHTS.Config.PortableHint": "Players near this light can pick it up. It follows their token until they drop it from the Token HUD.",
+  "WOLFPLIGHTS.Config.Viewers": "Visible only to",
+  "WOLFPLIGHTS.Config.ViewersHint": "Leave empty for everyone. Otherwise only selected players (and GMs) see this light on their client.",
+  "WOLFPLIGHTS.Dialog.Title": "Light Source",
+  "WOLFPLIGHTS.Dialog.Hint": "What would you like to do with this light?",
+  "WOLFPLIGHTS.Dialog.Pickup": "Pick up",
+  "WOLFPLIGHTS.Dialog.Snuff": "Snuff out",
+  "WOLFPLIGHTS.Dialog.Light": "Light",
+  "WOLFPLIGHTS.Dialog.Cancel": "Cancel",
+  "WOLFPLIGHTS.Dialog.NoActions": "No actions are available for this light.",
+  "WOLFPLIGHTS.HUD.Drop": "Drop Light",
+  "WOLFPLIGHTS.Error.NoToken": "Control a token near the light first.",
+  "WOLFPLIGHTS.Socket.NoGM": "No active GM is available to update the light.",
+  "WOLFPLIGHTS.Socket.Failed": "Could not update the light."
+}

@@ -1,0 +1,23 @@
+.wolfs-player-lights-config {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--color-border-light-primary, #782e22);
+}
+
+.wolfs-player-lights-config h3 {
+  margin: 0 0 0.5rem;
+  border: none;
+}
+
+.wolfs-player-lights-config .hint {
+  font-size: 0.85em;
+  opacity: 0.85;
+}
+
+.wolfs-player-lights-config select[multiple] {
+  min-width: 12rem;
+}
+
+.wolfs-player-lights-dialog p {
+  margin: 0;
+}

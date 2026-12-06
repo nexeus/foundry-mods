@@ -1,0 +1,39 @@
+{
+  "id": "wolfs-player-lights",
+  "title": "Wolf's Player Lights",
+  "description": "Let players snuff/relight and pick up Ambient Lights, with optional per-player visibility for Foundry V14.",
+  "version": "0.1.0",
+  "type": "module",
+  "compatibility": {
+    "minimum": "14",
+    "verified": "14"
+  },
+  "authors": [
+    {
+      "name": "Wolf"
+    }
+  ],
+  "url": "https://github.com/nexeus/foundry-mods",
+  "manifest": "https://github.com/nexeus/foundry-mods/releases/download/wolfs-player-lights-0.1.0/module.json",
+  "download": "https://github.com/nexeus/foundry-mods/releases/download/wolfs-player-lights-0.1.0/wolfs-player-lights.zip",
+  "socket": true,
+  "esmodules": [
+    "wolfs-player-lights.mjs"
+  ],
+  "styles": [
+    "styles/wolfs-player-lights.css"
+  ],
+  "languages": [
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "lang/en.json"
+    }
+  ],
+  "flags": {
+    "hotReload": {
+      "extensions": ["css", "html", "hbs", "json"],
+      "paths": ["styles", "lang", "templates"]
+    }
+  }
+}

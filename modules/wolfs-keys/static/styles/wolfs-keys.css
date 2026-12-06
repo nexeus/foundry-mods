@@ -19,6 +19,12 @@
   opacity: 0.85;
 }
 
+.wolfs-keys-wall-config .wolfs-keys-effective {
+  margin: 0.25rem 0 0;
+  font-weight: 600;
+  color: var(--color-text-hyperlink, #4a8bc9);
+}
+
 .wolfs-keys-wall-config .wolfs-keys-actions {
   display: flex;
   gap: 0.5rem;

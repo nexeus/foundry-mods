@@ -1,8 +1,8 @@
 {
   "id": "wolfs-keys",
   "title": "Wolf's Keys",
-  "description": "Create keys from doors and let players unlock or pick locks (dnd5e) without the GM doing it by hand.",
-  "version": "0.1.0",
+  "description": "Create keys from doors, set lockpick DCs, and support Arcane Lock (password, Knock, Detect Magic glow) for dnd5e.",
+  "version": "0.2.0",
   "type": "module",
   "compatibility": {
     "minimum": "13",

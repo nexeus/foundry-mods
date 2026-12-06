@@ -1,6 +1,7 @@
-import { getDoorFlags, isLockedDoor } from "../doors/flags.ts";
+import { effectiveLockpickDC, isLockedDoor } from "../doors/flags.ts";
 import { isTokenNearDoor } from "../doors/proximity.ts";
-import { emitUnlockRequest, unlockDoorAsGm } from "../socket.ts";
+import { lockpickResultMessage } from "../settings.ts";
+import { emitDoorRequest, setDoorStateAsGm } from "../socket.ts";
 
 const THIEVES_TOOLS = "thief";
 
@@ -33,7 +34,7 @@ export async function attemptLockpick(
     return;
   }
 
-  const { lockpickDC } = getDoorFlags(wall);
+  const lockpickDC = effectiveLockpickDC(wall);
   if (!lockpickDC || lockpickDC <= 0) {
     ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Lockpick.NoDC"));
     return;
@@ -73,29 +74,24 @@ export async function attemptLockpick(
 
   if (!success) {
     await ChatMessage.create({
-      content: `<p>${game.i18n.format("WOLFSKEYS.Lockpick.Failure", {
-        name: actor.name,
-        dc: lockpickDC,
-      })}</p>`,
+      content: `<p>${lockpickResultMessage("failure", actor.name, lockpickDC)}</p>`,
       speaker: ChatMessage.getSpeaker({ actor }),
     });
     return;
   }
 
   if (game.user.isGM) {
-    await unlockDoorAsGm(wall);
+    await setDoorStateAsGm(wall, "unlock");
     await ChatMessage.create({
-      content: `<p>${game.i18n.format("WOLFSKEYS.Lockpick.Success", {
-        name: actor.name,
-        dc: lockpickDC,
-      })}</p>`,
+      content: `<p>${lockpickResultMessage("success", actor.name, lockpickDC)}</p>`,
       speaker: ChatMessage.getSpeaker({ actor }),
     });
     return;
   }
 
-  emitUnlockRequest({
-    action: "unlock",
+  emitDoorRequest({
+    action: "setDoor",
+    mode: "unlock",
     wallUuid: wall.uuid,
     actorUuid: actor.uuid,
     reason: "lockpick",

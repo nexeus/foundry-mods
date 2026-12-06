@@ -1,14 +1,40 @@
-import { MODULE_ID, SOCKET_EVENT } from "./constants.ts";
-import { getDoorFlags, isLockedDoor } from "./doors/flags.ts";
+import {
+  FLAG_ARCANE_PLAYER_KNOWN,
+  FLAG_ARCANE_SUPPRESSED_UNTIL,
+  ARCANE_LOCK_SUPPRESS_SECONDS,
+  MODULE_ID,
+  SOCKET_EVENT,
+} from "./constants.ts";
+import {
+  effectiveLockpickDC,
+  getDoorFlags,
+  isClosedUnlockedDoor,
+  isLockedDoor,
+  passwordsMatch,
+} from "./doors/flags.ts";
+import { lockpickResultMessage } from "./settings.ts";
+import { refreshArcaneGlows } from "./arcane/glow.ts";
 
 export type SocketRequest =
   | {
-      action: "unlock";
+      action: "setDoor";
+      mode: "lock" | "unlock";
       wallUuid: string;
       actorUuid: string;
-      reason: "key" | "lockpick";
+      reason: "key" | "lockpick" | "password";
       keyItemUuid?: string;
       rollTotal?: number;
+      passwordAttempt?: string;
+      userId: string;
+    }
+  | {
+      action: "revealArcane";
+      wallUuids: string[];
+      userId: string;
+    }
+  | {
+      action: "suppressArcane";
+      wallUuid: string;
       userId: string;
     }
   | {
@@ -21,8 +47,8 @@ function activeGmUser(): UserLike | undefined {
   return game.users.contents.find((u) => u.isGM && u.active);
 }
 
-export function emitUnlockRequest(
-  payload: Omit<Extract<SocketRequest, { action: "unlock" }>, "userId">,
+export function emitDoorRequest(
+  payload: Omit<Extract<SocketRequest, { action: "setDoor" }>, "userId">,
 ) {
   const gm = activeGmUser();
   if (!gm) {
@@ -49,25 +75,29 @@ async function resolveActor(uuid: string): Promise<ActorDocumentLike | null> {
   return doc ?? null;
 }
 
-async function handleUnlock(data: Extract<SocketRequest, { action: "unlock" }>) {
-  // Only one GM should apply the update
+function actorHasKeyForWall(actor: ActorDocumentLike, wall: WallDocumentLike): boolean {
+  const flags = getDoorFlags(wall);
+  if (!flags.keyId) return false;
+  return actor.items.contents.some(
+    (item) => item.getFlag(MODULE_ID, "keyId") === flags.keyId,
+  );
+}
+
+async function handleSetDoor(data: Extract<SocketRequest, { action: "setDoor" }>) {
   const gm = activeGmUser();
   if (!gm || gm.id !== game.user.id) return;
 
   const wall = await resolveWall(data.wallUuid);
-  if (!wall || !isLockedDoor(wall)) return;
+  if (!wall) return;
 
   const actor = await resolveActor(data.actorUuid);
   if (!actor) return;
 
+  if (data.mode === "unlock" && !isLockedDoor(wall)) return;
+  if (data.mode === "lock" && !isClosedUnlockedDoor(wall)) return;
+
   if (data.reason === "key") {
-    const flags = getDoorFlags(wall);
-    if (!flags.keyId) return;
-    const hasKey = actor.items.contents.some((item) => {
-      const keyId = item.getFlag(MODULE_ID, "keyId");
-      return keyId === flags.keyId;
-    });
-    if (!hasKey) {
+    if (!actorHasKeyForWall(actor, wall)) {
       game.socket.emit(SOCKET_EVENT, {
         action: "error",
         message: game.i18n.localize("WOLFSKEYS.Key.NotOwned"),
@@ -78,26 +108,67 @@ async function handleUnlock(data: Extract<SocketRequest, { action: "unlock" }>) 
   }
 
   if (data.reason === "lockpick") {
-    const { lockpickDC } = getDoorFlags(wall);
-    if (!lockpickDC || data.rollTotal === undefined || data.rollTotal < lockpickDC) {
+    if (data.mode !== "unlock") return;
+    const dc = effectiveLockpickDC(wall);
+    if (!dc || data.rollTotal === undefined || data.rollTotal < dc) return;
+  }
+
+  if (data.reason === "password") {
+    if (data.mode !== "unlock") return;
+    if (!passwordsMatch(wall, data.passwordAttempt ?? "")) {
+      game.socket.emit(SOCKET_EVENT, {
+        action: "error",
+        message: game.i18n.localize("WOLFSKEYS.Password.Wrong"),
+        targetUserId: data.userId,
+      } satisfies SocketRequest);
       return;
     }
   }
 
-  await wall.update({ ds: CONST.WALL_DOOR_STATES.CLOSED });
+  const nextState =
+    data.mode === "lock"
+      ? CONST.WALL_DOOR_STATES.LOCKED
+      : CONST.WALL_DOOR_STATES.CLOSED;
+  await wall.update({ ds: nextState });
 
-  const message =
-    data.reason === "key"
-      ? game.i18n.format("WOLFSKEYS.Key.Unlocked", { name: actor.name })
-      : game.i18n.format("WOLFSKEYS.Lockpick.Success", {
-          name: actor.name,
-          dc: getDoorFlags(wall).lockpickDC,
-        });
+  let message: string;
+  if (data.reason === "lockpick") {
+    message = lockpickResultMessage("success", actor.name, effectiveLockpickDC(wall));
+  } else if (data.reason === "password") {
+    message = game.i18n.format("WOLFSKEYS.Password.Success", { name: actor.name });
+  } else if (data.mode === "lock") {
+    message = game.i18n.format("WOLFSKEYS.Key.Locked", { name: actor.name });
+  } else {
+    message = game.i18n.format("WOLFSKEYS.Key.Unlocked", { name: actor.name });
+  }
 
   await ChatMessage.create({
     content: `<p>${message}</p>`,
     speaker: ChatMessage.getSpeaker({ actor }),
   });
+}
+
+async function handleRevealArcane(data: Extract<SocketRequest, { action: "revealArcane" }>) {
+  const gm = activeGmUser();
+  if (!gm || gm.id !== game.user.id) return;
+  for (const uuid of data.wallUuids) {
+    const wall = await resolveWall(uuid);
+    if (!wall) continue;
+    await wall.setFlag(MODULE_ID, FLAG_ARCANE_PLAYER_KNOWN, true);
+  }
+  refreshArcaneGlows();
+}
+
+async function handleSuppressArcane(
+  data: Extract<SocketRequest, { action: "suppressArcane" }>,
+) {
+  const gm = activeGmUser();
+  if (!gm || gm.id !== game.user.id) return;
+  const wall = await resolveWall(data.wallUuid);
+  if (!wall) return;
+  const until = (game.time?.worldTime ?? 0) + ARCANE_LOCK_SUPPRESS_SECONDS;
+  await wall.setFlag(MODULE_ID, FLAG_ARCANE_SUPPRESSED_UNTIL, until);
+  refreshArcaneGlows();
 }
 
 function handleError(data: Extract<SocketRequest, { action: "error" }>) {
@@ -109,14 +180,28 @@ export function registerSocket(): void {
   game.socket.on(SOCKET_EVENT, (raw: unknown) => {
     const data = raw as SocketRequest;
     if (!data || typeof data !== "object") return;
-    if (data.action === "unlock") void handleUnlock(data);
+    if (data.action === "setDoor") void handleSetDoor(data);
+    if (data.action === "revealArcane") void handleRevealArcane(data);
+    if (data.action === "suppressArcane") void handleSuppressArcane(data);
     if (data.action === "error") handleError(data);
   });
 }
 
-/** GM can unlock locally without a round-trip. */
-export async function unlockDoorAsGm(wall: WallDocumentLike): Promise<void> {
+export async function setDoorStateAsGm(
+  wall: WallDocumentLike,
+  mode: "lock" | "unlock",
+): Promise<void> {
   if (!game.user.isGM) return;
-  if (!isLockedDoor(wall)) return;
-  await wall.update({ ds: CONST.WALL_DOOR_STATES.CLOSED });
+  if (mode === "unlock" && !isLockedDoor(wall)) return;
+  if (mode === "lock" && !isClosedUnlockedDoor(wall)) return;
+  await wall.update({
+    ds:
+      mode === "lock"
+        ? CONST.WALL_DOOR_STATES.LOCKED
+        : CONST.WALL_DOOR_STATES.CLOSED,
+  });
+}
+
+export async function unlockDoorAsGm(wall: WallDocumentLike): Promise<void> {
+  await setDoorStateAsGm(wall, "unlock");
 }

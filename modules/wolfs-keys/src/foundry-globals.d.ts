@@ -24,6 +24,7 @@ declare const foundry: {
       DoorControl: {
         prototype: {
           _onMouseDown(event: unknown): unknown;
+          _onRightDown(event: unknown): unknown;
           wall: {
             document: WallDocumentLike;
             center: { x: number; y: number };
@@ -116,10 +117,12 @@ interface GameLike {
   users: CollectionLike<UserLike>;
   actors: CollectionLike<ActorDocumentLike>;
   scenes: CollectionLike<{ id: string; name: string; walls: CollectionLike<WallDocumentLike> }>;
+  time?: { worldTime: number };
   canvas: {
     ready: boolean;
     scene: { id: string; name: string; walls: CollectionLike<WallDocumentLike>; grid: { size: number } } | null;
     grid: { size: number; distance: number };
+    controls?: { doors?: { children?: unknown[] } };
     tokens: {
       controlled: Array<{
         document: TokenDocumentLike;

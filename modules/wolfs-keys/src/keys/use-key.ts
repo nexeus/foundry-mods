@@ -1,7 +1,12 @@
 import { MODULE_ID } from "../constants.ts";
-import { getDoorFlags, getKeyItemFlags, isLockedDoor } from "../doors/flags.ts";
+import {
+  getDoorFlags,
+  getKeyItemFlags,
+  isClosedUnlockedDoor,
+  isLockedDoor,
+} from "../doors/flags.ts";
 import { findNearbyControlledToken, isTokenNearDoor } from "../doors/proximity.ts";
-import { emitUnlockRequest, unlockDoorAsGm } from "../socket.ts";
+import { emitDoorRequest, setDoorStateAsGm } from "../socket.ts";
 
 export function findKeyForDoor(
   actor: ActorDocumentLike,
@@ -12,29 +17,6 @@ export function findKeyForDoor(
   return (
     actor.items.contents.find((item) => item.getFlag(MODULE_ID, "keyId") === keyId) ?? null
   );
-}
-
-export function findKeysOnControlledActors(): Array<{
-  actor: ActorDocumentLike;
-  item: ItemDocumentLike;
-  token: { center: { x: number; y: number }; actor: ActorDocumentLike | null };
-}> {
-  const results: Array<{
-    actor: ActorDocumentLike;
-    item: ItemDocumentLike;
-    token: { center: { x: number; y: number }; actor: ActorDocumentLike | null };
-  }> = [];
-
-  for (const token of game.canvas?.tokens?.controlled ?? []) {
-    const actor = token.actor;
-    if (!actor) continue;
-    for (const item of actor.items.contents) {
-      if (getKeyItemFlags(item)) {
-        results.push({ actor, item, token });
-      }
-    }
-  }
-  return results;
 }
 
 export function findWallForKeyFlags(
@@ -58,18 +40,48 @@ export function findWallForKeyFlags(
   );
 }
 
+async function applyKeyDoorChange(
+  wall: WallDocumentLike,
+  actor: ActorDocumentLike,
+  tokenCenter: { x: number; y: number },
+  mode: "lock" | "unlock",
+  key: ItemDocumentLike,
+): Promise<boolean> {
+  if (!isTokenNearDoor(tokenCenter, wall)) {
+    ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Key.TooFar"));
+    return false;
+  }
+
+  if (game.user.isGM) {
+    await setDoorStateAsGm(wall, mode);
+    await ChatMessage.create({
+      content: `<p>${game.i18n.format(
+        mode === "lock" ? "WOLFSKEYS.Key.Locked" : "WOLFSKEYS.Key.Unlocked",
+        { name: actor.name },
+      )}</p>`,
+      speaker: ChatMessage.getSpeaker({ actor }),
+    });
+    return true;
+  }
+
+  emitDoorRequest({
+    action: "setDoor",
+    mode,
+    wallUuid: wall.uuid,
+    actorUuid: actor.uuid,
+    reason: "key",
+    keyItemUuid: key.uuid,
+  });
+  return true;
+}
+
 export async function unlockDoorWithKey(
   wall: WallDocumentLike,
   actor: ActorDocumentLike,
   tokenCenter: { x: number; y: number },
 ): Promise<boolean> {
   if (!isLockedDoor(wall)) {
-    ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Key.NoMatch"));
-    return false;
-  }
-
-  if (!isTokenNearDoor(tokenCenter, wall)) {
-    ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Key.TooFar"));
+    ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Key.NoLockedMatch"));
     return false;
   }
 
@@ -79,26 +91,32 @@ export async function unlockDoorWithKey(
     return false;
   }
 
-  if (game.user.isGM) {
-    await unlockDoorAsGm(wall);
-    await ChatMessage.create({
-      content: `<p>${game.i18n.format("WOLFSKEYS.Key.Unlocked", { name: actor.name })}</p>`,
-      speaker: ChatMessage.getSpeaker({ actor }),
-    });
-    return true;
-  }
-
-  emitUnlockRequest({
-    action: "unlock",
-    wallUuid: wall.uuid,
-    actorUuid: actor.uuid,
-    reason: "key",
-    keyItemUuid: key.uuid,
-  });
-  return true;
+  return applyKeyDoorChange(wall, actor, tokenCenter, "unlock", key);
 }
 
-export async function useKeyItem(item: ItemDocumentLike): Promise<void> {
+export async function lockDoorWithKey(
+  wall: WallDocumentLike,
+  actor: ActorDocumentLike,
+  tokenCenter: { x: number; y: number },
+): Promise<boolean> {
+  if (!isClosedUnlockedDoor(wall)) {
+    ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Key.NoUnlockedMatch"));
+    return false;
+  }
+
+  const key = findKeyForDoor(actor, wall);
+  if (!key) {
+    ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Door.NoKey"));
+    return false;
+  }
+
+  return applyKeyDoorChange(wall, actor, tokenCenter, "lock", key);
+}
+
+async function useKeyItemOnWall(
+  item: ItemDocumentLike,
+  mode: "lock" | "unlock",
+): Promise<void> {
   const flags = getKeyItemFlags(item);
   if (!flags) return;
 
@@ -109,8 +127,17 @@ export async function useKeyItem(item: ItemDocumentLike): Promise<void> {
   }
 
   const wall = findWallForKeyFlags(flags.keyId, flags.sceneId, flags.wallId);
-  if (!wall || !isLockedDoor(wall)) {
+  if (!wall) {
     ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Key.NoMatch"));
+    return;
+  }
+
+  if (mode === "unlock" && !isLockedDoor(wall)) {
+    ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Key.NoLockedMatch"));
+    return;
+  }
+  if (mode === "lock" && !isClosedUnlockedDoor(wall)) {
+    ui.notifications.warn(game.i18n.localize("WOLFSKEYS.Key.NoUnlockedMatch"));
     return;
   }
 
@@ -124,7 +151,12 @@ export async function useKeyItem(item: ItemDocumentLike): Promise<void> {
     return;
   }
 
-  await unlockDoorWithKey(wall, actor, token.center);
+  if (mode === "lock") await lockDoorWithKey(wall, actor, token.center);
+  else await unlockDoorWithKey(wall, actor, token.center);
+}
+
+export async function useKeyItem(item: ItemDocumentLike): Promise<void> {
+  await useKeyItemOnWall(item, "unlock");
 }
 
 /** Register dnd5e / core context options when available. */
@@ -137,10 +169,19 @@ export function registerKeyItemContextMenu(): void {
 
     options.push({
       name: game.i18n.localize("WOLFSKEYS.Key.ContextUnlock"),
-      icon: '<i class="fas fa-key"></i>',
+      icon: '<i class="fas fa-unlock"></i>',
       condition: () => !!item.actor,
       callback: () => {
-        void useKeyItem(item);
+        void useKeyItemOnWall(item, "unlock");
+      },
+    });
+
+    options.push({
+      name: game.i18n.localize("WOLFSKEYS.Key.ContextLock"),
+      icon: '<i class="fas fa-lock"></i>',
+      condition: () => !!item.actor,
+      callback: () => {
+        void useKeyItemOnWall(item, "lock");
       },
     });
   });

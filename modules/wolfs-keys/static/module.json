@@ -2,7 +2,7 @@
   "id": "wolfs-keys",
   "title": "Wolf's Keys",
   "description": "Create keys from doors, set lockpick DCs, and support Arcane Lock (password, Knock, Detect Magic glow) for dnd5e.",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "type": "module",
   "compatibility": {
     "minimum": "13",

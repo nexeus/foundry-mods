@@ -5,17 +5,12 @@ export function getControlledTokens() {
 }
 
 export function doorCenter(wall: WallDocumentLike): { x: number; y: number } {
-  // Prefer the DoorControl placeable center when available on canvas
-  const scene = game.canvas?.scene;
-  if (scene && wall.parent?.id === scene.id) {
-    // Wall document doesn't expose c in our type; read via getProperty
-    const coords = foundry.utils.getProperty(wall, "c") as number[] | undefined;
-    if (Array.isArray(coords) && coords.length >= 4) {
-      return {
-        x: (coords[0] + coords[2]) / 2,
-        y: (coords[1] + coords[3]) / 2,
-      };
-    }
+  const coords = foundry.utils.getProperty(wall, "c") as number[] | undefined;
+  if (Array.isArray(coords) && coords.length >= 4) {
+    return {
+      x: (coords[0] + coords[2]) / 2,
+      y: (coords[1] + coords[3]) / 2,
+    };
   }
   return { x: 0, y: 0 };
 }

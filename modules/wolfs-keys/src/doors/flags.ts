@@ -30,6 +30,11 @@ export interface KeyItemFlags {
   doorLabel?: string;
 }
 
+/** Foundry form checkboxes often store "true"/"false" strings. */
+export function flagBool(value: unknown): boolean {
+  return value === true || value === 1 || value === "true" || value === "1";
+}
+
 export function getDoorFlags(wall: WallDocumentLike): DoorKeyFlags {
   const keyId = String(wall.getFlag(MODULE_ID, FLAG_KEY_ID) ?? "");
   const rawDc = wall.getFlag(MODULE_ID, FLAG_LOCKPICK_DC);
@@ -42,9 +47,9 @@ export function getDoorFlags(wall: WallDocumentLike): DoorKeyFlags {
     keyId,
     lockpickDC,
     doorLabel: typeof doorLabel === "string" ? doorLabel : undefined,
-    arcaneLock: Boolean(wall.getFlag(MODULE_ID, FLAG_ARCANE_LOCK)),
+    arcaneLock: flagBool(wall.getFlag(MODULE_ID, FLAG_ARCANE_LOCK)),
     arcaneLockPassword: typeof password === "string" ? password : "",
-    arcaneLockPlayerKnown: Boolean(wall.getFlag(MODULE_ID, FLAG_ARCANE_PLAYER_KNOWN)),
+    arcaneLockPlayerKnown: flagBool(wall.getFlag(MODULE_ID, FLAG_ARCANE_PLAYER_KNOWN)),
     arcaneLockSuppressedUntil:
       typeof suppressed === "number" ? suppressed : Number(suppressed) || 0,
   };
@@ -98,6 +103,36 @@ export async function setDoorLockpickDC(
 ): Promise<void> {
   const value = dc && dc > 0 ? Math.floor(dc) : null;
   await wall.setFlag(MODULE_ID, FLAG_LOCKPICK_DC, value);
+}
+
+export async function saveDoorModuleFlags(
+  wall: WallDocumentLike,
+  data: {
+    lockpickDC?: number | null;
+    arcaneLock?: boolean;
+    arcaneLockPassword?: string;
+    arcaneLockPlayerKnown?: boolean;
+  },
+): Promise<void> {
+  const flags: Record<string, unknown> = {};
+
+  if ("lockpickDC" in data) {
+    const dc = data.lockpickDC;
+    flags[FLAG_LOCKPICK_DC] = dc && dc > 0 ? Math.floor(dc) : null;
+  }
+  if ("arcaneLock" in data) flags[FLAG_ARCANE_LOCK] = Boolean(data.arcaneLock);
+  if ("arcaneLockPassword" in data) {
+    flags[FLAG_ARCANE_PASSWORD] = String(data.arcaneLockPassword ?? "");
+  }
+  if ("arcaneLockPlayerKnown" in data) {
+    flags[FLAG_ARCANE_PLAYER_KNOWN] = Boolean(data.arcaneLockPlayerKnown);
+  }
+
+  await wall.update({
+    flags: {
+      [MODULE_ID]: flags,
+    },
+  });
 }
 
 export function getKeyItemFlags(item: ItemDocumentLike): KeyItemFlags | null {

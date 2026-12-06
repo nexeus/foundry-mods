@@ -5,6 +5,11 @@
  * Null / empty levels on a placeable means "all levels".
  */
 
+interface LevelLike {
+  id: string;
+  elevation?: { bottom?: number; top?: number };
+}
+
 function levelIdOf(value: unknown): string | null {
   if (typeof value === "string" && value) return value;
   if (value && typeof value === "object" && "id" in value) {
@@ -14,9 +19,47 @@ function levelIdOf(value: unknown): string | null {
   return null;
 }
 
+function sceneFor(doc: { parent?: { id?: string } | null }): {
+  id: string;
+  levels?: CollectionLike<LevelLike> | LevelLike[] | { get?(id: string): LevelLike | undefined; contents?: LevelLike[] };
+} | null {
+  const parentId = doc.parent?.id;
+  if (parentId) {
+    const scene = game.scenes.get(parentId) as unknown as {
+      id: string;
+      levels?: CollectionLike<LevelLike>;
+    } | undefined;
+    if (scene) return scene;
+  }
+  return (game.canvas?.scene as unknown as { id: string; levels?: CollectionLike<LevelLike> } | null) ?? null;
+}
+
+function levelsCollection(
+  scene: {
+    levels?: CollectionLike<LevelLike> | LevelLike[] | { get?(id: string): LevelLike | undefined; contents?: LevelLike[] };
+  } | null,
+): LevelLike[] {
+  if (!scene?.levels) return [];
+  const levels = scene.levels;
+  if (Array.isArray(levels)) return levels;
+  if ("contents" in levels && Array.isArray(levels.contents)) return levels.contents;
+  return [];
+}
+
+function getLevelById(scene: ReturnType<typeof sceneFor>, id: string): LevelLike | null {
+  if (!scene?.levels) return null;
+  const levels = scene.levels;
+  if (typeof (levels as { get?: unknown }).get === "function") {
+    return (levels as { get(id: string): LevelLike | undefined }).get(id) ?? null;
+  }
+  if (Array.isArray(levels)) return levels.find((l) => l.id === id) ?? null;
+  return null;
+}
+
 /** Level ids the placeable is restricted to, or null if it exists on all levels. */
 export function getPlaceableLevelIds(doc: {
   levels?: unknown;
+  parent?: { id?: string } | null;
 }): string[] | null {
   const levels =
     doc.levels ??
@@ -37,20 +80,48 @@ export function getPlaceableLevelIds(doc: {
   return ids.length ? ids : null;
 }
 
-/** Payload for create/update of AmbientLight (and similar) to match a wall's levels. */
+/**
+ * Floor elevation for a light on this wall's level(s).
+ * Uses Level.elevation.bottom so the light sits on the floor, not under it.
+ */
+export function resolvePlaceableElevation(wall: WallDocumentLike): number {
+  const scene = sceneFor(wall);
+  const levelIds = getPlaceableLevelIds(wall);
+
+  if (levelIds?.length && scene) {
+    const bottoms: number[] = [];
+    for (const id of levelIds) {
+      const level = getLevelById(scene, id);
+      const bottom = level?.elevation?.bottom;
+      if (typeof bottom === "number" && Number.isFinite(bottom)) bottoms.push(bottom);
+    }
+    if (bottoms.length) return Math.min(...bottoms);
+  }
+
+  // Wall-specific elevation if set
+  const wallElev = foundry.utils.getProperty(wall, "elevation");
+  if (typeof wallElev === "number" && Number.isFinite(wallElev)) return wallElev;
+
+  // Viewed / first level fallback
+  const viewed = (game.canvas as { level?: LevelLike | null } | undefined)?.level;
+  if (typeof viewed?.elevation?.bottom === "number") return viewed.elevation.bottom;
+
+  const first = levelsCollection(scene)[0];
+  if (typeof first?.elevation?.bottom === "number") return first.elevation.bottom;
+
+  return 0;
+}
+
+/** Payload for create/update of AmbientLight to match a wall's levels + floor elevation. */
 export function levelsDataForPlaceable(wall: WallDocumentLike): {
   levels: string[] | null;
-  elevation?: number;
+  elevation: number;
 } {
   const levels = getPlaceableLevelIds(wall);
-  const elevation = foundry.utils.getProperty(wall, "elevation");
-  const result: { levels: string[] | null; elevation?: number } = {
+  return {
     levels: levels ? [...levels] : null,
+    elevation: resolvePlaceableElevation(wall),
   };
-  if (typeof elevation === "number" && Number.isFinite(elevation)) {
-    result.elevation = elevation;
-  }
-  return result;
 }
 
 export function resolveTokenLevelId(token: {

@@ -48,12 +48,12 @@ function buildLightData(wall: WallDocumentLike): Record<string, unknown> {
   return {
     x: center.x,
     y: center.y,
+    elevation: levelData.elevation,
     rotation: 0,
     walls: false,
     vision: false,
     hidden: false,
     levels: levelData.levels,
-    ...(levelData.elevation !== undefined ? { elevation: levelData.elevation } : {}),
     config: {
       bright: 0,
       dim: ARCANE_GLOW_DIM_FEET,
@@ -79,8 +79,8 @@ function lightSyncData(wall: WallDocumentLike): Record<string, unknown> {
   return {
     x: center.x,
     y: center.y,
+    elevation: levelData.elevation,
     levels: levelData.levels,
-    ...(levelData.elevation !== undefined ? { elevation: levelData.elevation } : {}),
   };
 }
 

@@ -85,8 +85,11 @@ export async function attemptLockpick(
 
   ui.notifications.info(game.i18n.localize("WOLFSKEYS.Lockpick.Rolling"));
 
+  // Re-resolve immediately before the roll in case flags changed.
+  const dc = effectiveLockpickDC(resolveLiveWall(wall));
+
   const rolls = await actor.rollToolCheck(
-    { tool: THIEVES_TOOLS, target: lockpickDC, dc: lockpickDC },
+    { tool: THIEVES_TOOLS, target: dc, dc },
     {},
     { create: true },
   );
@@ -94,11 +97,13 @@ export async function attemptLockpick(
   const total = extractRollTotal(rolls);
   if (total === null) return;
 
-  const success = total >= lockpickDC;
+  // Authoritative DC again after the roll (Arcane Lock must always apply).
+  const requiredDC = effectiveLockpickDC(resolveLiveWall(wall));
+  const success = total >= requiredDC;
 
   if (!success) {
     await ChatMessage.create({
-      content: `<p>${lockpickResultMessage("failure", actor.name, lockpickDC)}</p>`,
+      content: `<p>${lockpickResultMessage("failure", actor.name, requiredDC)}</p>`,
       speaker: ChatMessage.getSpeaker({ actor }),
     });
     return;
@@ -107,7 +112,7 @@ export async function attemptLockpick(
   if (game.user.isGM) {
     await setDoorStateAsGm(liveWall, "unlock");
     await ChatMessage.create({
-      content: `<p>${lockpickResultMessage("success", actor.name, lockpickDC)}</p>`,
+      content: `<p>${lockpickResultMessage("success", actor.name, requiredDC)}</p>`,
       speaker: ChatMessage.getSpeaker({ actor }),
     });
     return;
@@ -120,6 +125,6 @@ export async function attemptLockpick(
     actorUuid: actor.uuid,
     reason: "lockpick",
     rollTotal: total,
-    targetDC: lockpickDC,
+    targetDC: requiredDC,
   });
 }
